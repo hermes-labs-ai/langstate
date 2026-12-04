@@ -32,7 +32,10 @@ class CakeSessionAdapterTests(unittest.TestCase):
     def write_records(self, directory, records):
         meta = {"type": "session_meta", "format_version": 4, "session_id": "controlled"}
         path = Path(directory) / "session.jsonl"
-        path.write_text("\n".join(json.dumps(record) for record in [meta, *records]) + "\n")
+        path.write_text(
+            "\n".join(json.dumps(record, ensure_ascii=False) for record in [meta, *records]) + "\n",
+            encoding="utf-8",
+        )
         return path
 
     def test_extracts_only_conversation_messages(self):
@@ -46,6 +49,16 @@ class CakeSessionAdapterTests(unittest.TestCase):
                 {"role": "assistant", "content": "Recorded."},
             ],
         )
+
+    def test_literal_unicode_line_separator_remains_inside_message(self):
+        content = "Evidence\u2028is still one JSONL record."
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_records(directory, [
+                self.start(), {"type": "message", "role": "user", "content": content}, self.complete(),
+            ])
+            self.assertIn(content.encode(), path.read_bytes())
+            _, messages = load_messages(path)
+        self.assertEqual(messages, [{"role": "user", "content": content}])
 
     def call(self, call_id="call-1", **fields):
         return {

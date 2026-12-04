@@ -30,7 +30,7 @@ def load_session(path: Path) -> CakeSession:
     source_bytes = path.read_bytes()
     numbered = [
         (line_number, json.loads(line))
-        for line_number, line in enumerate(source_bytes.decode("utf-8").splitlines(), 1)
+        for line_number, line in enumerate(source_bytes.decode("utf-8").split("\n"), 1)
         if line.strip()
     ]
     records = [record for _, record in numbered]
