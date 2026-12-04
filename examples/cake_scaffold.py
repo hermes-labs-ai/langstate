@@ -290,6 +290,8 @@ def main() -> int:
             return 0 if all(item["matches_snapshot"] for item in checked) else 2
         if args.session is None or args.output_dir is None:
             raise ValueError("session and output_dir are required")
+        if args.output_dir.exists() or args.output_dir.is_symlink():
+            raise ValueError("choose a new output directory")
         if args.preserve_recent < 0:
             raise ValueError("--preserve-recent must be non-negative")
         if not args.fact:
@@ -327,8 +329,6 @@ def main() -> int:
         )
         all_receipt = validate(before, after, facts=args.fact)
         older_receipt = validate(older, [scaffold], facts=args.scaffold_fact) if scaffold else None
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-        (args.output_dir / "state.md").write_text(render_state(after, session_id, sources))
         evidence = {
             "schema": "cake-langstate-evidence-v1",
             "cake_session_id": session_id,
@@ -339,7 +339,6 @@ def main() -> int:
             "source_files": sources,
             "limits": "Historical observations only; never replay calls or infer current truth.",
         }
-        (args.output_dir / "tool-evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
         report = {
             "cake_session_id": session_id,
             "user_turns": sum(m["role"] == "user" for m in before),
@@ -357,8 +356,17 @@ def main() -> int:
             "omitted_record_counts": session.omitted_records,
             "limits": "Lexical receipt only; no semantic-fidelity or causal-influence proof.",
         }
-        (args.output_dir / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
-        print(json.dumps(report, indent=2))
+        report_text = json.dumps(report, indent=2)
+        files = {
+            "state.md": render_state(after, session_id, sources),
+            "tool-evidence.json": json.dumps(evidence, indent=2) + "\n",
+            "receipt.json": report_text + "\n",
+        }
+        args.output_dir.mkdir(parents=True, mode=0o700)
+        for name, text in files.items():
+            with (args.output_dir / name).open("x", encoding="utf-8") as stream:
+                stream.write(text)
+        print(report_text)
         return 0 if all_receipt.ok and (older_receipt is None or older_receipt.ok) else 2
     except (OSError, ValueError, TypeError, RuntimeError) as exc:
         parser.exit(1, f"cake-scaffold: {exc}\n")

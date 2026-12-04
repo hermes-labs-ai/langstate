@@ -69,7 +69,8 @@ a complete security audit.
 
 Generated files can contain private arguments, outputs and paths. Keep them in
 your task workspace; they are not source examples to publish. The adapter never
-rewrites the source session. Choose a new output directory to retain old runs.
+rewrites the source session. It requires a new output directory for each run
+and refuses existing destinations.
 
 ## Next consumer: read current source
 

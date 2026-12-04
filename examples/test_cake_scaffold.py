@@ -256,6 +256,24 @@ class CakeSessionAdapterTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("explicit --source-file", result.stderr)
 
+    def test_existing_output_cannot_replace_input_or_authoritative_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session = self.write_session(directory)
+            original = session.read_bytes()
+            source = root / "manifest.json"
+            source.write_text('{"port":4317}')
+            output = root / "handoff"
+            output.mkdir()
+            (output / "state.md").symlink_to(session)
+            (output / "tool-evidence.json").hardlink_to(source)
+            result = self.run_adapter(session, output, "--fact", "Budget", "--source-file", source)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("choose a new output directory", result.stderr)
+            self.assertEqual(session.read_bytes(), original)
+            self.assertEqual(source.read_text(), '{"port":4317}')
+            self.assertFalse((output / "receipt.json").exists())
+
     def test_refuses_incomplete_session(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write_session(directory)
