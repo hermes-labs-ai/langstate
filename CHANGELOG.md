@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Add an opt-in Cake v4 session handoff example with paired tool evidence and explicit current-source checks.
+
 ### Fixed
 - `compress` now returns a system message inside the preserved recent turns in
   its original position instead of moving it ahead of the scaffold state.
