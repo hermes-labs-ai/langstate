@@ -10,6 +10,11 @@ The schema was checked against Cake commit
 `function_call` carries `id`, `call_id`, `name`, and string `arguments`;
 `function_call_output` carries `call_id` and string `output`. Their optional
 replay declarations and argument parse errors remain in the evidence records.
+Cake v4 records each invocation in a resumed session as a separate task.
+The adapter retains each outcome and requires its task and session IDs to
+match an open task. It accepts the conversation records that Cake can seed at
+the beginning of a fork. See
+[Cake's append-only session format](https://github.com/travisennis/cake/blob/0aaa11b4dc05ff3e710334a1edbdf0f30276745d/docs/adr/004-append-only-session-task-events.md).
 
 ## Create a handoff
 
@@ -37,7 +42,8 @@ PYTHONPATH=src python3 examples/cake_scaffold.py \
 Add `--summary-text ./summary.txt` to use an exact offline summary without a
 model call. This proves structural and lexical behavior, not summary quality.
 The adapter exits 2 when a named fact is dropped. It refuses incomplete or
-interrupted tasks, unsupported record shapes, duplicate call IDs, orphan
+interrupted tasks, duplicate starts and unmatched completions,
+unsupported record shapes, duplicate call IDs, orphan
 outputs, and calls left unfinished at completion or across a new user turn.
 A completed error task is retained as an error; it is not converted to success.
 

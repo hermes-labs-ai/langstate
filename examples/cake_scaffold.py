@@ -51,8 +51,28 @@ def load_session(path: Path) -> CakeSession:
     exchanges: list[dict] = []
     completions: list[dict] = []
     omitted: dict[str, int] = {}
+    active_task_id: str | None = None
+    task_ids: set[str] = set()
     for line_number, record in numbered[1:]:
         kind = record.get("type")
+        if kind == "task_start":
+            task_id = record.get("task_id")
+            if not isinstance(task_id, str) or not task_id or record.get("session_id") != meta["session_id"]:
+                raise ValueError(f"invalid task_start identity at line {line_number}")
+            if active_task_id is not None or pending:
+                raise ValueError(f"task_start crosses an unfinished task or tool call at line {line_number}")
+            if task_id in task_ids:
+                raise ValueError(f"duplicate task_start task_id at line {line_number}")
+            active_task_id = task_id
+            task_ids.add(task_id)
+            omitted[kind] = omitted.get(kind, 0) + 1
+            continue
+        # A fork can seed conversation before its first task. After a
+        # completed task, new conversation must belong to a new invocation.
+        if active_task_id is None and completions and kind in (
+            "message", "function_call", "function_call_output", "reasoning",
+        ):
+            raise ValueError(f"conversation after task completion without task_start at line {line_number}")
         if kind == "function_call":
             for field in ("id", "call_id", "name", "arguments"):
                 if not isinstance(record.get(field), str) or (
@@ -118,6 +138,10 @@ def load_session(path: Path) -> CakeSession:
                 raise ValueError("unfinished function calls cross a user-turn boundary")
             messages.append({"role": record["role"], "content": record["content"]})
         elif kind == "task_complete":
+            if active_task_id is None or (
+                record.get("task_id") != active_task_id or record.get("session_id") != meta["session_id"]
+            ):
+                raise ValueError(f"task_complete does not match an open task at line {line_number}")
             if pending:
                 raise ValueError("completed task has unfinished function calls")
             subtype = record.get("subtype")
@@ -133,8 +157,8 @@ def load_session(path: Path) -> CakeSession:
             if is_error and not isinstance(record.get("error"), str):
                 raise ValueError("error task completion requires an error string")
             completions.append({"line": line_number, "record": record})
+            active_task_id = None
         elif kind in {
-            "task_start",
             "prompt_context",
             "reasoning",
             "skill_activated",

@@ -11,16 +11,28 @@ from cake_scaffold import load_messages, load_session
 
 
 class CakeSessionAdapterTests(unittest.TestCase):
+    def start(self, task_id="task-1", **fields):
+        return {"type": "task_start", "session_id": "controlled", "task_id": task_id, **fields}
+
+    def complete(self, task_id="task-1", **fields):
+        return {
+            "type": "task_complete", "session_id": "controlled", "task_id": task_id,
+            "subtype": "success", "is_error": False, **fields,
+        }
+
     def write_session(self, directory: str, extra: list[dict] | None = None) -> Path:
-        records = [
-            {"type": "session_meta", "format_version": 4, "session_id": "controlled"},
+        return self.write_records(directory, [
+            self.start(),
             {"type": "message", "role": "user", "content": "Budget $4,000"},
             {"type": "message", "role": "assistant", "content": "Recorded."},
             *(extra or []),
-            {"type": "task_complete", "subtype": "success", "is_error": False},
-        ]
+            self.complete(),
+        ])
+
+    def write_records(self, directory, records):
+        meta = {"type": "session_meta", "format_version": 4, "session_id": "controlled"}
         path = Path(directory) / "session.jsonl"
-        path.write_text("\n".join(json.dumps(record) for record in records) + "\n")
+        path.write_text("\n".join(json.dumps(record) for record in [meta, *records]) + "\n")
         return path
 
     def test_extracts_only_conversation_messages(self):
@@ -115,21 +127,53 @@ class CakeSessionAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write_session(directory)
             records = [json.loads(line) for line in path.read_text().splitlines()]
-            records[-1] = {
-                "type": "task_complete",
-                "subtype": "error_during_execution",
-                "is_error": True,
-                "error": "Provider unavailable",
-            }
+            records[-1] = self.complete(
+                subtype="error_during_execution", is_error=True, error="Provider unavailable"
+            )
             path.write_text("\n".join(json.dumps(record) for record in records))
             self.assertEqual(
                 load_session(path).completions[-1]["record"]["error"], "Provider unavailable"
             )
             for subtype, is_error in [("interrupted", True), ("cut_off", True), ("success", True)]:
-                records[-1] = {"type": "task_complete", "subtype": subtype, "is_error": is_error}
+                records[-1] = self.complete(subtype=subtype, is_error=is_error)
                 path.write_text("\n".join(json.dumps(record) for record in records))
                 with self.subTest(subtype=subtype), self.assertRaises(ValueError):
                     load_session(path)
+
+    def test_resumed_session_preserves_each_matched_task_outcome(self):
+        records = [
+            {"type": "message", "role": "user", "content": "Forked context."},
+            self.start(), self.call(), self.output(),
+            self.complete(subtype="error_during_execution", is_error=True, error="Unavailable"),
+            {"type": "hook_event", "event": "start"},
+            self.start("task-2"),
+            {"type": "message", "role": "user", "content": "Try again."},
+            self.complete("task-2"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            session = load_session(self.write_records(directory, records))
+        self.assertEqual(session.messages[0]["content"], "Forked context.")
+        self.assertEqual(len(session.tool_exchanges), 1)
+        self.assertEqual(
+            [(entry["record"]["task_id"], entry["record"]["subtype"]) for entry in session.completions],
+            [("task-1", "error_during_execution"), ("task-2", "success")],
+        )
+
+    def test_rejects_unmatched_task_boundaries(self):
+        first = [self.start(), self.complete()]
+        cases = [
+            ([self.complete()], "does not match"),
+            ([self.start(), self.complete("task-2")], "does not match"),
+            ([self.start(), self.complete(session_id="another-session")], "does not match"),
+            ([self.start(), self.start("task-2"), self.complete("task-2")], "unfinished task"),
+            ([*first, self.complete()], "does not match"),
+            ([*first, self.start(), self.complete()], "duplicate task_start"),
+            ([*first, self.call(), self.complete("task-2")], "without task_start"),
+        ]
+        for records, expected in cases:
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(ValueError, expected):
+                    load_session(self.write_records(directory, records))
 
     def run_adapter(self, *args):
         return subprocess.run(

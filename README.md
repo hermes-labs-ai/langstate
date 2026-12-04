@@ -134,6 +134,9 @@ messages after case-and-whitespace normalization. It cannot credit a paraphrase,
 so it is intentionally conservative. Use explicit `facts=[...]` for a focused
 contract; automatic fact extraction is a convenience heuristic.
 
+For persisted coding sessions, the [Cake handoff example](examples/CAKE-LANGSTATE.md)
+keeps each task outcome and its paired tool evidence available for the next review.
+
 ## How it works
 
 By default, `compress` starts compressing at six user-initiated turns. A turn
