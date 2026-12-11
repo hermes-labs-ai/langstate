@@ -11,7 +11,7 @@ so callers can gracefully degrade to the local adapter.
 
 Production targets (one cheap default per provider, per the Hermes spec):
     - Anthropic: claude-haiku-4-5          (env ANTHROPIC_API_KEY)
-    - OpenAI:    gpt-4o-mini               (env OPENAI_API_KEY)
+    - OpenAI:    gpt-6-luna                (env OPENAI_API_KEY)
     - Local:     qwen3:4b via Ollama       (no key, localhost:11434) — the default
 """
 
@@ -78,7 +78,7 @@ def ollama(
 # ---------------------------------------------------------------------------
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
-DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+DEFAULT_OPENAI_MODEL = "gpt-6-luna"
 
 
 def openai(
@@ -95,18 +95,27 @@ def openai(
         raise AdapterUnavailable("OPENAI_API_KEY not set")
 
     def _call(prompt: str) -> str:
-        payload = json.dumps({
+        # Luna supports sampling controls with reasoning disabled.
+        is_luna = model == DEFAULT_OPENAI_MODEL
+        payload = {
             "model": model,
             "messages": [
-                {"role": "system", "content": "Respond directly. Do not think or reason. Just output the summary."},
+                {
+                    "role": "developer" if is_luna else "system",
+                    "content": "Respond directly. Do not think or reason. Just output the summary.",
+                },
                 {"role": "user", "content": prompt},
             ],
             "temperature": temperature,
-            "max_tokens": max_tokens,
-        }).encode()
+        }
+        if is_luna:
+            payload["reasoning_effort"] = "none"
+            payload["max_completion_tokens"] = max_tokens
+        else:
+            payload["max_tokens"] = max_tokens
         req = urllib.request.Request(
             url,
-            data=payload,
+            data=json.dumps(payload).encode(),
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {key}",
@@ -190,7 +199,7 @@ def anthropic(
 
 REGISTRY = {
     "local":     ("qwen3:4b (Ollama)",           ollama),
-    "openai":    ("gpt-4o-mini",                 openai),
+    "openai":    (DEFAULT_OPENAI_MODEL,          openai),
     "anthropic": ("claude-haiku-4-5",            anthropic),
 }
 

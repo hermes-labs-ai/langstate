@@ -61,7 +61,7 @@ Ollama running locally and qwen3:4b pulled. Otherwise they are skipped.
 
 Three production adapters in `src/langstate/adapters.py`:
 - `local` — qwen3:4b via Ollama (no key, zero cost)
-- `openai` — gpt-4o-mini (env OPENAI_API_KEY)
+- `openai` — gpt-6-luna (env OPENAI_API_KEY)
 - `anthropic` — claude-haiku-4-5 (env ANTHROPIC_API_KEY)
 
 Any callable `(prompt: str) -> str` works as a custom summarizer.

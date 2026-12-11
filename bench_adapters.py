@@ -2,9 +2,7 @@
 langstate.bench_adapters — production adapter sweep on a 100-message corpus.
 
 Runs the three production adapters from the shipping ``langstate.adapters``
-registry (current defaults: local qwen3:4b, OpenAI gpt-4o-mini, Anthropic
-claude-haiku-4-5) against the same 100-message conversation and records, per
-adapter:
+registry against the same 100-message conversation and records, per adapter:
 
     - compression ratio (token-proxy, 4 chars per token)
     - wall latency

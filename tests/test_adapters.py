@@ -8,9 +8,13 @@ callable to prove the wiring works deterministically. The live network
 benches live in bench_adapters.py.
 """
 
+import io
+import json
 import os
 
-from langstate.adapters import REGISTRY, AdapterUnavailable, build, probe
+import pytest
+
+from langstate.adapters import REGISTRY, AdapterUnavailable, build, openai, probe
 from langstate.compress import _count_messages_tokens, compress
 
 
@@ -26,8 +30,77 @@ def test_registry_has_three_production_adapters():
     assert set(REGISTRY) == {"local", "openai", "anthropic"}
     labels = {name: REGISTRY[name][0] for name in REGISTRY}
     assert "qwen3:4b" in labels["local"]
-    assert "gpt-4o-mini" in labels["openai"]
+    assert labels["openai"] == "gpt-6-luna"
     assert "claude-haiku-4-5" in labels["anthropic"]
+
+
+@pytest.fixture
+def openai_requests(monkeypatch):
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return io.BytesIO(b'{"choices":[{"message":{"content":"  summary  "}}]}')
+
+    monkeypatch.setattr("langstate.adapters.urllib.request.urlopen", fake_urlopen)
+    return requests
+
+
+def test_build_openai_sends_luna_chat_completions_request(monkeypatch, openai_requests):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    assert build("openai")("Summarize this") == "summary"
+
+    (request, timeout), = openai_requests
+    assert request.full_url == "https://api.openai.com/v1/chat/completions"
+    assert request.get_method() == "POST"
+    assert request.get_header("Authorization") == "Bearer test-key"
+    assert request.get_header("Content-type") == "application/json"
+    assert timeout == 120
+    assert json.loads(request.data) == {
+        "model": "gpt-6-luna",
+        "messages": [
+            {
+                "role": "developer",
+                "content": "Respond directly. Do not think or reason. Just output the summary.",
+            },
+            {"role": "user", "content": "Summarize this"},
+        ],
+        "temperature": 0.2,
+        "reasoning_effort": "none",
+        "max_completion_tokens": 4000,
+    }
+
+
+def test_openai_preserves_explicit_custom_model_and_endpoint(openai_requests):
+    url = "https://gateway.example/v1/chat/completions"
+    summarize = openai(
+        model="custom-chat",
+        api_key="gateway-key",
+        url=url,
+        max_tokens=250,
+        temperature=0.7,
+        timeout=8,
+    )
+
+    assert summarize("Summarize this") == "summary"
+
+    (request, timeout), = openai_requests
+    assert request.full_url == url
+    assert request.get_header("Authorization") == "Bearer gateway-key"
+    assert timeout == 8
+    assert json.loads(request.data) == {
+        "model": "custom-chat",
+        "messages": [
+            {
+                "role": "system",
+                "content": "Respond directly. Do not think or reason. Just output the summary.",
+            },
+            {"role": "user", "content": "Summarize this"},
+        ],
+        "temperature": 0.7,
+        "max_tokens": 250,
+    }
 
 
 def test_build_openai_without_key_raises_adapter_unavailable():

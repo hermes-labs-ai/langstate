@@ -24,7 +24,7 @@ language scaffold in their context.
 
 - Long-running agent conversations approaching context limits
 - Reducing token costs in production multi-turn pipelines
-- Any OpenAI-compatible API: gpt-4o, claude-*, gemini, local Ollama
+- Any OpenAI-compatible API: gpt-6-luna, claude-*, gemini, local Ollama
 
 ## When not to use
 
@@ -64,7 +64,7 @@ for name in REGISTRY:
 ## Adapters
 
 - `local` — qwen3:4b via Ollama (no API key, localhost:11434)
-- `openai` — gpt-4o-mini (env OPENAI_API_KEY)
+- `openai` — gpt-6-luna (env OPENAI_API_KEY)
 - `anthropic` — claude-haiku-4-5 (env ANTHROPIC_API_KEY)
 
 Any callable `(prompt: str) -> str` works as a custom summarizer.
