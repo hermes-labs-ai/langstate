@@ -157,7 +157,7 @@ semantic preservation claim about the model-generated summary.
 | Option | Default/model | What you provide |
 |---|---|---|
 | Local | Ollama `qwen3:4b` | Ollama at `localhost:11434` |
-| OpenAI | `gpt-4o-mini` | `OPENAI_API_KEY` |
+| OpenAI | `gpt-6-luna` | `OPENAI_API_KEY` |
 | Anthropic | `claude-haiku-4-5` | `ANTHROPIC_API_KEY` |
 | Custom | `(prompt: str) -> str` | Your callable |
 

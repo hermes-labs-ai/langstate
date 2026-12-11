@@ -8,7 +8,7 @@ the system prompt and recent turns verbatim. Uses a local Ollama model
 Usage:
     from langstate.compress import compress
     compressed = compress(messages)
-    response = client.chat.completions.create(messages=compressed, model="gpt-4o")
+    response = client.chat.completions.create(messages=compressed, model=target_model)
 """
 
 from collections.abc import Callable
