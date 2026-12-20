@@ -54,6 +54,12 @@ default summarizer after the proof, prepare a local
 ollama pull qwen3:4b
 ```
 
+### Inspect a Langfuse trace
+
+[What did a shorter prompt cost?](examples/LANGFUSE.md) follows three local
+Ollama calls through a synthetic chat. Compare the token counts and find the
+unsupported detail that passed a three-fact lexical check.
+
 ## Reproduce the API flow
 
 This deterministic example produces a real scaffold and receipt without a model
