@@ -3,12 +3,18 @@
 import json
 from types import SimpleNamespace
 
-import langfuse_trace as demo
-from langfuse import Langfuse
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+import pytest
 
 
 def test_trace(monkeypatch):
+    pytest.importorskip("langfuse")
+    pytest.importorskip("ollama")
+    import langfuse_trace as demo
+    from langfuse import Langfuse
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
     calls = []
 
     def chat(self, *, model, messages, options):
