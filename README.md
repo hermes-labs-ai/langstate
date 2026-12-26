@@ -2,29 +2,28 @@
 
 <h1>langstate</h1>
 
-**What survived the summary?**
+**Compress long LLM conversations into visible working state and check
+which literal facts survived.**
+
+langstate is developed by [Hermes Labs](https://hermes-labs.ai).
+
+Hermes Labs is an independent AI research and agentic infrastructure company building the reliability layer for autonomous systems.
 
 [![Tests](https://github.com/hermes-labs-ai/langstate/actions/workflows/test.yml/badge.svg)](https://github.com/hermes-labs-ai/langstate/actions/workflows/test.yml)
 
 </div>
 
-LangState compresses older turns into a summary you can inspect, edit or
-reject. This experimental Python library from [Hermes Labs](https://hermes-labs.ai)
-keeps recent turns and system messages verbatim in OpenAI-format chats.
-
-> **Before** · “The budget is $4,000 for the whole migration, **contractor
-> hours included**, and we cannot go above that without a fresh approval.”
+> **Before** · “$4,000 for the whole migration, **contractor hours included**”
 >
 > **After** · “Budget: $4,000 cap, no overrun”
 
-The amount survived. Before estimating the work, [check the missing
-phrase](https://github.com/hermes-labs-ai/langstate#check-the-missing-phrase)
-to avoid counting contractor hours twice.
+The amount survived the summary. [Check the missing phrase](https://github.com/hermes-labs-ai/langstate#check-the-missing-phrase)
+before counting contractor hours twice.
 
 ## Try it in two minutes
 
-Use a Python 3.10+ virtual environment. The offline demo uses a
-[fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.4/src/langstate/cli.py#L12-L59)
+Use a Python 3.10+ virtual environment. This experimental library's offline
+demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.4/src/langstate/cli.py#L12-L59)
 and needs no model or API key.
 
 ```bash
@@ -73,7 +72,11 @@ Lost ['contractor hours included']
 Now change `summary` to `"$4,000. Contractor hours included? No."` and run
 the snippet again. Both strings survive even though the answer is wrong.
 
-Use your own original and compressed message lists for `before` and `after`.
+In your own OpenAI-format chat, LangState summarizes older turns in an
+editable `[SCAFFOLD STATE]` system message. It keeps recent turns and
+system messages verbatim. Review, edit or reject the summary before reuse.
+
+Use your original and compressed message lists for `before` and `after`.
 Choose phrases from the original that matter to the next task. `validate`
 looks for those strings anywhere in the result at word boundaries, ignoring
 case and differences in whitespace. It checks literal text and can miss a
@@ -248,5 +251,3 @@ a lossy summary; retain the original messages when exact replay is required.
 
 See `Receipt.as_dict()` for a JSON-friendly receipt. The package is
 Apache-2.0 licensed.
-
-Hermes Labs is an agentic infrastructure company building the reliability layer for autonomous systems.
