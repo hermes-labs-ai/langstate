@@ -193,24 +193,30 @@ semantic preservation claim about the model-generated summary.
 
 ## Choose a summarizer
 
+Ollama runs locally by default. If you choose OpenAI or Anthropic,
+LangState sends the content of older non-system messages, including tool
+results, to that provider for summarization. Only use data you can share.
+
 | Option | Default/model | What you provide |
 |---|---|---|
 | Local | Ollama `qwen3:4b` | Ollama at `localhost:11434` |
-| OpenAI | `gpt-6-luna` | `OPENAI_API_KEY` |
-| Anthropic | `claude-haiku-4-5` | `ANTHROPIC_API_KEY` |
+| OpenAI | `gpt-4o-mini` in 0.2.4, `gpt-6-luna` on `main` | `OPENAI_API_KEY` |
+| Anthropic | `claude-haiku-4-5-20251001` | `ANTHROPIC_API_KEY` |
 | Custom | `(prompt: str) -> str` | Your callable |
 
 ```python
 from langstate import compress
 from langstate.adapters import build
 
-local = compress(messages)
-openai = compress(messages, summarizer=build("openai"))
-anthropic = compress(messages, summarizer=build("anthropic"))
-custom = compress(messages, summarizer=my_summarizer)
+compressed = compress(messages)
+# To switch summarizers, replace the line above with one of these.
+# compressed = compress(messages, summarizer=build("openai"))
+# compressed = compress(messages, summarizer=build("anthropic"))
+# compressed = compress(messages, summarizer=my_summarizer)
 ```
 
-Use `probe(name)` to see whether a configured adapter is currently usable.
+`langstate.adapters.probe(name)` checks a configured adapter by sending
+a short test prompt.
 
 ## Boundaries and current evidence
 
