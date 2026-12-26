@@ -48,24 +48,24 @@ standard library.
 
 ```python
 from langstate import compress
-from langstate.adapters import build, probe, REGISTRY
+from langstate.adapters import build, probe
 
 # Local Ollama (zero cost, default)
 compressed = compress(messages)
 
-# Custom adapter (OpenAI, Anthropic, or any callable)
-compressed = compress(messages, summarizer=build("openai"))
+# Optional remote alternative. Older non-system message content, including
+# tool results, goes to the selected provider. Only use data you can share.
+# compressed = compress(messages, summarizer=build("openai"))
 
-# Check available adapters
-for name in REGISTRY:
-    print(probe(name))
+# Optional availability check sends a short test prompt.
+# print(probe("local"))
 ```
 
 ## Adapters
 
 - `local` — qwen3:4b via Ollama (no API key, localhost:11434)
-- `openai` — gpt-6-luna (env OPENAI_API_KEY)
-- `anthropic` — claude-haiku-4-5 (env ANTHROPIC_API_KEY)
+- `openai` — gpt-4o-mini in 0.2.4, gpt-6-luna on `main` (env OPENAI_API_KEY)
+- `anthropic` — claude-haiku-4-5-20251001 (env ANTHROPIC_API_KEY)
 
 Any callable `(prompt: str) -> str` works as a custom summarizer.
 

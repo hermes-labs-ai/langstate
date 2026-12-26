@@ -2,53 +2,88 @@
 
 <h1>langstate</h1>
 
-**Compress long LLM conversations into visible working state — then check that
-the literal facts you care about survived.**
+**Compress long LLM conversations into visible working state and check
+which literal facts survived.**
 
 langstate is developed by [Hermes Labs](https://hermes-labs.ai).
 
-Hermes Labs is an agentic infrastructure company building the reliability layer for autonomous systems.
+Hermes Labs is an independent AI research and agentic infrastructure company building the reliability layer for autonomous systems.
 
 [![Tests](https://github.com/hermes-labs-ai/langstate/actions/workflows/test.yml/badge.svg)](https://github.com/hermes-labs-ai/langstate/actions/workflows/test.yml)
 
 </div>
 
-`langstate` is a small experimental Python library for OpenAI-format message
-lists. It keeps system messages and recent turns verbatim, summarizes older
-history into a visible `[SCAFFOLD STATE]` system message, and returns the same
-list-shaped interface that chat clients already accept.
+> **Before** · “$4,000 for the whole migration, **contractor hours included**”
+>
+> **After** · “Budget: $4,000 cap, no overrun”
 
-Most context compression gives you a summary and asks you to trust it.
-LangState makes that lossy step inspectable: the compressed state is an ordinary
-message you can view, log, edit, replace, or reject. `validate(...)` then gives
-you a deterministic receipt for the literal facts you name explicitly.
-
-This is a functional prototype/library, not a lossless archive, a structured
-state store, or production infrastructure. Summary quality depends on the
-model and the input; treat `validate` as a narrow check, not a guarantee of
-semantic fidelity.
+The amount survived the summary. [Check the missing phrase](https://github.com/hermes-labs-ai/langstate#check-the-missing-phrase)
+before counting contractor hours twice.
 
 ## Try it in two minutes
 
+Use a Python 3.10+ virtual environment. This experimental library's offline
+demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.4/src/langstate/cli.py#L12-L59)
+and needs no model or API key.
+
 ```bash
-python -m pip install langstate==0.2.4
+pip install langstate==0.2.4
 langstate --version
 langstate demo
 ```
 
-Or install the CLI from the [Hermes Labs Homebrew tap](https://github.com/hermes-labs-ai/homebrew-tap):
+Look for `"ok": true` in the JSON. The two strings the demo checked,
+`Project: Atlas` and `Budget: $4,000`, both survived. This literal check
+cannot verify the meaning of the summary.
+
+For the CLI alone, you can also use the [Hermes Labs Homebrew tap](https://github.com/hermes-labs-ai/homebrew-tap).
 
 ```bash
 brew install hermes-labs-ai/tap/langstate
+langstate demo
 ```
 
-It prints the compressed messages and a machine-readable receipt showing that
-both named facts survived and that the history got smaller. The proof needs no model, API key, network call, or
-Ollama installation.
+### Check the missing phrase
 
-Python 3.10+; no runtime dependencies beyond the standard library. To use the
-default summarizer after the proof, prepare a local
-[Ollama](https://ollama.com/) model once:
+With the Python package installed, check the two excerpts above.
+
+```python
+from langstate import validate
+
+original = (
+    "$4,000 for the whole migration, "
+    "contractor hours included"
+)
+summary = "Budget: $4,000 cap, no overrun"
+before = [{"role": "user", "content": original}]
+after = [{"role": "system", "content": summary}]
+
+facts = ["$4,000", "contractor hours included"]
+receipt = validate(before, after, facts=facts)
+print("Kept", receipt.survived)
+print("Lost", receipt.dropped)
+```
+
+```text
+Kept ['$4,000']
+Lost ['contractor hours included']
+```
+
+Now change `summary` to `"$4,000. Contractor hours included? No."` and run
+the snippet again. Both strings survive even though the answer is wrong.
+
+In your own OpenAI-format chat, LangState summarizes older turns in an
+editable `[SCAFFOLD STATE]` system message. It keeps recent turns and
+system messages verbatim. Review, edit or reject the summary before reuse.
+
+Use your original and compressed message lists for `before` and `after`.
+Choose phrases from the original that matter to the next task. `validate`
+looks for those strings anywhere in the result at word boundaries, ignoring
+case and differences in whitespace. It checks literal text and can miss a
+paraphrase. Compression is lossy. Keep the original when exact history matters.
+
+LangState has no runtime dependencies beyond the standard library. To try
+the default summarizer, prepare a local [Ollama](https://ollama.com/) model once:
 
 ```bash
 ollama pull qwen3:4b
@@ -56,16 +91,15 @@ ollama pull qwen3:4b
 
 ### Inspect a Langfuse trace
 
-[What did a shorter prompt cost?](examples/LANGFUSE.md) follows three local
+[What did a shorter prompt cost?](https://github.com/hermes-labs-ai/langstate/blob/main/examples/LANGFUSE.md) follows three local
 Ollama calls through a synthetic chat. Compare the token counts and find the
 unsupported detail that passed a three-fact lexical check.
 
 ## Reproduce the API flow
 
-This deterministic example produces a real scaffold and receipt without a model
-call. This is the expanded API equivalent of the one-command proof above. It
-injects a tiny summarizer so the result is reproducible; remove
-`summarizer=demo_summary` afterward to use local Ollama instead.
+This launch example uses a fixed summarizer to produce a real scaffold and
+receipt without a model call. Remove `summarizer=demo_summary` afterward
+to use local Ollama instead.
 
 ```python
 from langstate import compress, validate
@@ -129,7 +163,6 @@ The result makes the compressed state visible before you send it anywhere:
 - Dana owns release; Morgan owns API migration.
 - Blocker: staging billing webhook retries.
 - If still blocked May 3, move to May 12.
-
 5/5 facts survived (100%) · 62% smaller
 ```
 
@@ -160,27 +193,35 @@ semantic preservation claim about the model-generated summary.
 
 ## Choose a summarizer
 
+Ollama runs locally by default. If you choose OpenAI or Anthropic,
+LangState sends the content of older non-system messages, including tool
+results, to that provider for summarization. Only use data you can share.
+
 | Option | Default/model | What you provide |
 |---|---|---|
 | Local | Ollama `qwen3:4b` | Ollama at `localhost:11434` |
-| OpenAI | `gpt-6-luna` | `OPENAI_API_KEY` |
-| Anthropic | `claude-haiku-4-5` | `ANTHROPIC_API_KEY` |
+| OpenAI | `gpt-4o-mini` in 0.2.4, `gpt-6-luna` on `main` | `OPENAI_API_KEY` |
+| Anthropic | `claude-haiku-4-5-20251001` | `ANTHROPIC_API_KEY` |
 | Custom | `(prompt: str) -> str` | Your callable |
 
 ```python
 from langstate import compress
 from langstate.adapters import build
 
-local = compress(messages)
-openai = compress(messages, summarizer=build("openai"))
-anthropic = compress(messages, summarizer=build("anthropic"))
-custom = compress(messages, summarizer=my_summarizer)
+compressed = compress(messages)
+# To switch summarizers, replace the line above with one of these.
+# compressed = compress(messages, summarizer=build("openai"))
+# compressed = compress(messages, summarizer=build("anthropic"))
+# compressed = compress(messages, summarizer=my_summarizer)
 ```
 
-Use `probe(name)` to see whether a configured adapter is currently usable.
+`langstate.adapters.probe(name)` checks a configured adapter by sending
+a short test prompt.
 
 ## Boundaries and current evidence
 
+- This experimental library is a prototype. Avoid using it as production
+  infrastructure, a structured state store or an archive.
 - The library’s deterministic tests cover message shaping, injected
   summarizers, adapter-unavailable errors, lexical receipts, and version
   consistency. They do not establish the quality of any live model.
