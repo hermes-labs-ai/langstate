@@ -6,6 +6,7 @@
 - Add an opt-in Cake v4 session handoff example with paired tool evidence and explicit current-source checks.
 
 ### Changed
+- Show how to check a missing phrase in the README using the offline budget demo.
 - Default the OpenAI adapter to `gpt-6-luna` with reasoning disabled for direct summaries.
 
 ### Fixed
