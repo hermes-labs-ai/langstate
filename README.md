@@ -70,7 +70,26 @@ Lost ['contractor hours included']
 ```
 
 Now change `summary` to `"$4,000. Contractor hours included? No."` and run
-the snippet again. Both strings survive even though the answer is wrong.
+the snippet again.
+
+```text
+Kept ['$4,000', 'contractor hours included']
+Lost []
+```
+
+Both strings survive even though the answer is wrong. LangState cannot catch
+that. Show someone both texts without the score and ask:
+
+> Are contractor hours inside the $4,000, or extra?
+
+The original says inside. This summary says extra, so the contractor-hours
+condition reversed while the amount held. That verdict is the reader's
+judgment, not part of the score.
+
+For your own handoff, the
+[handoff skill on `main`](https://github.com/hermes-labs-ai/langstate/blob/main/.agents/skills/langstate-handoff/SKILL.md)
+starts from this example and asks for each constraint to be marked kept,
+missing, contradicted or unsupported.
 
 In your own OpenAI-format chat, LangState summarizes older turns in an
 editable `[SCAFFOLD STATE]` system message. It keeps recent turns and

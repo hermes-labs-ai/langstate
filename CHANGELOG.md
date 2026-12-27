@@ -9,6 +9,8 @@
 
 ### Changed
 - Show how to check a missing phrase in the README using the offline budget demo.
+- Link the README's reversed budget example to the `langstate-handoff` skill and show the
+  question a reader answers when both phrases match.
 - Clarify model defaults and which messages remote summarizers receive.
 - Default the OpenAI adapter to `gpt-6-luna` with reasoning disabled for direct summaries.
 
