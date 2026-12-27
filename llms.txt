@@ -36,7 +36,7 @@ language scaffold in their context.
 ## Try it
 
 ```
-python -m pip install langstate==0.2.4
+python -m pip install langstate==0.2.5
 langstate demo
 ```
 
@@ -64,7 +64,7 @@ compressed = compress(messages)
 ## Adapters
 
 - `local` — qwen3:4b via Ollama (no API key, localhost:11434)
-- `openai` — gpt-4o-mini in 0.2.4, gpt-6-luna on `main` (env OPENAI_API_KEY)
+- `openai` — gpt-6-luna (env OPENAI_API_KEY); 0.2.4 and earlier used gpt-4o-mini
 - `anthropic` — claude-haiku-4-5-20251001 (env ANTHROPIC_API_KEY)
 
 Any callable `(prompt: str) -> str` works as a custom summarizer.

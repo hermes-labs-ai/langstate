@@ -12,7 +12,7 @@ you cannot verify before drawing conclusions.
 1. Read the original first. List the decisions and the conditions that limit
    them. Choose short, exact phrases for the amounts, units, deadlines,
    exceptions and permissions that matter.
-2. Check the phrases in Python 3.10+ with `langstate==0.2.4`. No model is
+2. Check the phrases in Python 3.10+ with `langstate==0.2.5`. No model is
    required. Replace the sample strings with local inputs passed as data.
 
 ```python

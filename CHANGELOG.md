@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.2.5] - 2026-12-27
 
 ### Added
 - Add the `langstate-handoff` skill for checking shortened handoffs against the source
@@ -13,6 +13,10 @@
   question a reader answers when both phrases match.
 - Clarify model defaults and which messages remote summarizers receive.
 - Default the OpenAI adapter to `gpt-6-luna` with reasoning disabled for direct summaries.
+  Version 0.2.4 and earlier default to `gpt-4o-mini`, which OpenAI lists for shutdown on
+  January 14, 2027. Code that passes `model="gpt-4o-mini"` explicitly must change it.
+- Extend the repository content check, which runs before publishing, to reject
+  fundraising and sales planning text as well as retracted claims.
 
 ### Fixed
 - `compress` now returns a system message inside the preserved recent turns in

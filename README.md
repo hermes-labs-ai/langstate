@@ -23,11 +23,11 @@ before counting contractor hours twice.
 ## Try it in two minutes
 
 Use a Python 3.10+ virtual environment. This experimental library's offline
-demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.4/src/langstate/cli.py#L12-L59)
+demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.5/src/langstate/cli.py#L12-L59)
 and needs no model or API key.
 
 ```bash
-pip install langstate==0.2.4
+pip install langstate==0.2.5
 langstate --version
 langstate demo
 ```
@@ -219,7 +219,7 @@ results, to that provider for summarization. Only use data you can share.
 | Option | Default/model | What you provide |
 |---|---|---|
 | Local | Ollama `qwen3:4b` | Ollama at `localhost:11434` |
-| OpenAI | `gpt-4o-mini` in 0.2.4, `gpt-6-luna` on `main` | `OPENAI_API_KEY` |
+| OpenAI | `gpt-6-luna` (0.2.4 and earlier used `gpt-4o-mini`) | `OPENAI_API_KEY` |
 | Anthropic | `claude-haiku-4-5-20251001` | `ANTHROPIC_API_KEY` |
 | Custom | `(prompt: str) -> str` | Your callable |
 
