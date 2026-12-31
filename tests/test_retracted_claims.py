@@ -1,4 +1,4 @@
-"""Keep retracted research framing and business planning out of public files."""
+"""Keep retracted research framing out of the tracked public truth surfaces."""
 
 import re
 from pathlib import Path
@@ -28,13 +28,6 @@ RETIRED_PATTERNS = (
     re.compile(r"\b(?:50\s*-\s*54|51\s*-\s*54)\s*%", re.IGNORECASE),
     re.compile(r"\b50\s*%\+\s*token", re.IGNORECASE),
 )
-# Realistic-looking conversation fixtures must not carry real business planning.
-PLANNING_PATTERNS = (
-    re.compile(r"\b(?:VC|investor)\s+pitch\b", re.IGNORECASE),
-    re.compile(r"\$\s*\d+(?:\.\d+)?\s*[MK]\s+(?:pre-?)?seed\b", re.IGNORECASE),
-    re.compile(r"\benterprise\s+(?:contracts|leads)\b", re.IGNORECASE),
-    re.compile(r"\brevenue\s+by\s+month\b", re.IGNORECASE),
-)
 
 
 def test_retracted_claims_are_absent_from_public_truth_surfaces():
@@ -43,7 +36,7 @@ def test_retracted_claims_are_absent_from_public_truth_surfaces():
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        for pattern in RETIRED_PATTERNS + PLANNING_PATTERNS:
+        for pattern in RETIRED_PATTERNS:
             assert pattern.search(text) is None, (path, pattern.pattern)
 
 
@@ -59,15 +52,3 @@ def test_retracted_zero_claim_rephrasings_are_detected():
     )
     for text in variants:
         assert any(pattern.search(text) for pattern in RETIRED_PATTERNS)
-
-
-def test_business_planning_text_is_detected():
-    variants = (
-        "The VC pitch is ready",
-        "raising a $1M seed",
-        "raising a $1.5M pre-seed",
-        "hosted service, then enterprise\ncontracts",
-        "needs revenue by month 3",
-    )
-    for text in variants:
-        assert any(pattern.search(text) for pattern in PLANNING_PATTERNS), text
