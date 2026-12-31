@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.5] - 2026-12-27
+## [0.2.5] - 2026-12-31
 
 ### Added
 - Add the `langstate-handoff` skill for checking shortened handoffs against the source
