@@ -117,6 +117,89 @@ def test_build_openai_without_key_raises_adapter_unavailable():
             os.environ["OPENAI_API_KEY"] = saved
 
 
+@pytest.fixture
+def anthropic_requests(monkeypatch):
+    requests = []
+    state = {"payload": {"content": [{"type": "text", "text": "  summary  "}]}}
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return io.BytesIO(json.dumps(state["payload"]).encode())
+
+    monkeypatch.setattr("langstate.adapters.urllib.request.urlopen", fake_urlopen)
+    return requests, state
+
+
+def test_build_anthropic_sends_default_messages_request(monkeypatch, anthropic_requests):
+    requests, state = anthropic_requests
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
+    state["payload"] = {
+        "content": [
+            {"type": "thinking", "thinking": "internal scratchpad"},
+            {"type": "text", "text": "  first part "},
+            {"type": "tool_use", "name": "noop", "input": {}},
+            {"type": "text", "text": "and second part\n"},
+        ]
+    }
+
+    assert build("anthropic")("Summarize this") == "first part and second part"
+
+    (request, timeout), = requests
+    assert request.full_url == "https://api.anthropic.com/v1/messages"
+    assert request.get_method() == "POST"
+    assert request.get_header("X-api-key") == "test-anthropic-key"
+    assert request.get_header("Anthropic-version") == "2023-06-01"
+    assert request.get_header("Content-type") == "application/json"
+    assert timeout == 120
+    assert json.loads(request.data) == {
+        "model": "claude-haiku-4-5-20251001",
+        "max_tokens": 4000,
+        "temperature": 0.2,
+        "system": "Respond directly. Do not think or reason. Just output the summary.",
+        "messages": [{"role": "user", "content": "Summarize this"}],
+    }
+
+
+def test_anthropic_preserves_explicit_custom_model_and_endpoint(anthropic_requests):
+    from langstate.adapters import anthropic
+
+    requests, _ = anthropic_requests
+    url = "https://gateway.example/v1/messages"
+    summarize = anthropic(
+        model="custom-claude",
+        api_key="gateway-key",
+        url=url,
+        max_tokens=256,
+        temperature=0.7,
+        timeout=8,
+    )
+
+    assert summarize("Custom prompt") == "summary"
+
+    (request, timeout), = requests
+    assert request.full_url == url
+    assert request.get_header("X-api-key") == "gateway-key"
+    assert timeout == 8
+    assert json.loads(request.data) == {
+        "model": "custom-claude",
+        "max_tokens": 256,
+        "temperature": 0.7,
+        "system": "Respond directly. Do not think or reason. Just output the summary.",
+        "messages": [{"role": "user", "content": "Custom prompt"}],
+    }
+
+
+def test_anthropic_no_text_blocks_raises_runtime_error(anthropic_requests):
+    from langstate.adapters import anthropic
+
+    _, state = anthropic_requests
+    state["payload"] = {"content": [{"type": "thinking", "thinking": "no answer"}]}
+    summarize = anthropic(api_key="test-anthropic-key")
+
+    with pytest.raises(RuntimeError, match="no text blocks"):
+        summarize("Summarize this")
+
+
 def test_build_anthropic_without_key_raises_adapter_unavailable():
     saved = os.environ.pop("ANTHROPIC_API_KEY", None)
     try:

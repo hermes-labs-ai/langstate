@@ -5,6 +5,8 @@
 - Package the `langstate-handoff` skill as a Claude Code plugin. The skill now says when to use it
   and reads the texts from files.
 - Maintainers now use the internal reviewer for local Gate checks.
+- Add offline mocked-request regression tests for the Anthropic summary adapter covering default and
+  overridden request fields, ordered multi-block text extraction, and the no-text-block error.
 
 ## [0.2.5] - 2026-12-31
 
