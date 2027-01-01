@@ -20,10 +20,11 @@ Hermes Labs is an independent AI research and agentic infrastructure company bui
 The amount survived the summary. [Check the missing phrase](https://github.com/hermes-labs-ai/langstate#check-the-missing-phrase)
 before counting contractor hours twice.
 
-> **Privacy, new in 0.2.7:** the names and arguments of older tool calls, such
-> as file paths and commands, now go to the summarizer you choose. With a remote
-> one, they leave your machine. To leave the arguments out, call
-> `compress(messages, include_tool_arguments=False)`.
+> **Privacy, new in 0.2.7:** the names of older tool calls now go to the
+> summarizer you choose. Their arguments, such as file paths and commands, go by
+> default only to the built-in Ollama summarizer at its default local address.
+> For OpenAI, Anthropic or any other summarizer you pass, add
+> `include_tool_arguments=True` to send them.
 
 ## Try it in two minutes
 
@@ -106,8 +107,9 @@ Choose phrases from the original that matter to the next task. `validate`
 looks for those strings anywhere in the result at word boundaries, ignoring
 case and differences in whitespace. When a message's content is a list of
 parts, it reads the text parts and skips images, audio and files. It also reads
-the names and arguments of tool calls. It checks literal text and can miss a
-paraphrase. Compression is lossy. Keep the original when exact history matters.
+the names and arguments of tool calls. There, a phrase must lie within one name,
+key or value, so a command stored as a list of words is reported as missing. It
+checks literal text and can miss a paraphrase. Compression is lossy. Keep the original when exact history matters.
 
 LangState has no runtime dependencies beyond the standard library. To try
 the default summarizer, prepare a local [Ollama](https://ollama.com/) model once:
@@ -246,14 +248,8 @@ semantic preservation claim about the model-generated summary.
 
 Ollama runs locally by default. If you choose OpenAI or Anthropic,
 LangState sends the content of older messages other than `system` and
-`developer`, including tool results and the names and arguments of tool calls,
-to that provider for summarization. Only use data you can share.
-
-`include_tool_arguments=False` sends only the names of the tools. Arguments
-repeated in a message or a tool result are still sent. Above 2,000 characters,
-the middle of one call's arguments is left out, and both the prompt and the
-scaffold say so. Version 0.2.6 and earlier sent no tool calls, so the summary
-could not mention them.
+`developer`, including tool results and the names and IDs of tool calls, to
+that provider for summarization. Only use data you can share.
 
 | Option | Default/model | What you provide |
 |---|---|---|
@@ -275,6 +271,32 @@ compressed = compress(messages)
 
 `langstate.adapters.probe(name)` checks a configured adapter by sending
 a short test prompt.
+
+### Tool call arguments
+
+Arguments can hold secrets or whole files. By default:
+
+| Your summarizer | Arguments of older tool calls |
+|---|---|
+| Built-in Ollama, default address | Sent |
+| `build("openai")`, `build("anthropic")`, `build("local")` or your own function | Left out |
+| Another `ollama_url`, a model tagged `cloud`, or an HTTP proxy that also covers localhost | Left out |
+
+Pass `include_tool_arguments=True` to send them anyway, or `False` to never send
+them. When they are left out, the scaffold says so and the summarizer gets only
+the tool's name. `validate` reports a path you ask for as dropped unless it
+appears elsewhere in the result. Arguments repeated in a message or a tool
+result are still sent.
+
+LangState cannot see whether your local Ollama passes the request on, for
+example for a cloud model you copied to another name. Use `False` there.
+
+One call sends at most 2,000 characters of arguments, and the calls of one
+message share 8,000 evenly. Beyond that the middle is left out, and both the
+prompt and the scaffold say so. There is no limit for the whole history. A long
+one can exceed what a small local model reads.
+
+Version 0.2.6 and earlier sent no tool calls.
 
 ## Boundaries and current evidence
 
@@ -303,7 +325,7 @@ compress(
     min_turns_to_compress=6,
     model="qwen3:4b",
     summarizer=None,
-    include_tool_arguments=True,
+    include_tool_arguments=None,
 )
 
 validate(before, after, facts=None)

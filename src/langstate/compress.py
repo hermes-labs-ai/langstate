@@ -12,6 +12,7 @@ Usage:
 """
 
 import json
+import urllib.request
 from collections.abc import Callable
 
 from langstate import adapters as _adapters
@@ -23,8 +24,9 @@ PRESERVE_RECENT = 4  # keep last N user-initiated turns verbatim
 _INSTRUCTION_ROLES = ("system", "developer")
 # Content part types whose "text" is message text (Chat Completions and Responses).
 _TEXT_PART_TYPES = ("text", "input_text", "output_text")
-# Longer arguments of one tool call are cut in the middle for the summarizer.
-_ARGUMENT_HEAD, _ARGUMENT_TAIL = 1500, 500
+# Characters of tool call arguments sent to the summarizer. The calls of one
+# message share the second limit evenly. Longer arguments are cut in the middle.
+_CALL_LIMIT, _MESSAGE_LIMIT = 2000, 8000
 
 Summarizer = Callable[[str], str]
 
@@ -52,17 +54,17 @@ def _field(obj: object, name: str) -> object:
     return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
-def _tool_calls(message: dict) -> list[tuple[str, str]]:
-    """Name and arguments of each tool call; "" for a part that is missing."""
+def _tool_calls(message: dict) -> list[tuple[str, str, str]]:
+    """ID, name and arguments of each tool call; "" for a part that is missing."""
     calls = message.get("tool_calls")
     bodies = [
-        _field(call, "function") or _field(call, "custom")
+        (_field(call, "id"), _field(call, "function") or _field(call, "custom"))
         for call in (calls if isinstance(calls, (list, tuple)) else ())
     ]
     if message.get("function_call"):  # the older, single-call format
-        bodies.append(message["function_call"])
+        bodies.append((None, message["function_call"]))
     found = []
-    for body in bodies:
+    for call_id, body in bodies:
         arguments = _field(body, "arguments")
         if arguments is None:
             arguments = _field(body, "input")  # custom tools
@@ -70,42 +72,68 @@ def _tool_calls(message: dict) -> list[tuple[str, str]]:
             arguments = ""
         elif not isinstance(arguments, str):
             arguments = json.dumps(arguments, ensure_ascii=False, default=str)
-        found.append((str(_field(body, "name") or ""), arguments.strip()))
+        found.append((str(call_id or ""), str(_field(body, "name") or ""), arguments))
     return found
 
 
-def _history_text(messages: list[dict], include_tool_arguments: bool) -> tuple[str, bool]:
-    """Messages as text for the summarizer, and whether any arguments were cut."""
+def _stays_local(model: str, ollama_url: str) -> bool:
+    """Whether the built-in Ollama request stays on this machine, as far as visible here.
+
+    Ollama runs models tagged "cloud" remotely, and urllib can send even a
+    localhost request through a configured proxy.
+    """
+    return (
+        ollama_url == OLLAMA_URL
+        and not model.strip().lower().endswith((":cloud", "-cloud"))
+        and (
+            "http" not in urllib.request.getproxies()
+            or bool(urllib.request.proxy_bypass("localhost:11434"))
+        )
+    )
+
+
+def _history_text(messages: list[dict], include_tool_arguments: bool) -> tuple[str, str]:
+    """Messages as text for the summarizer, and notes on arguments it did not get."""
     lines = []
-    cut = False
+    left_out = cut = False
     for message in messages:
         role = message["role"].upper()
         content = message.get("content", "")
         calls = _tool_calls(message)
         if content or not calls:
-            lines.append(f"[{role}]: {'' if content is None else content}")
-        for name, arguments in calls:
-            left_out = len(arguments) - _ARGUMENT_HEAD - _ARGUMENT_TAIL
+            answers = message.get("tool_call_id")
+            label = f"{role} {answers}" if answers else role
+            lines.append(f"[{label}]: {'' if content is None else content}")
+        limit = min(_CALL_LIMIT, _MESSAGE_LIMIT // max(len(calls), 1))
+        for call_id, name, arguments in calls:
+            extra = len(arguments) - limit
             if not arguments:
                 arguments = "(no arguments)"
             elif not include_tool_arguments:
+                left_out = True
                 arguments = "(arguments left out)"
-            elif left_out > 0:
+            elif extra > 0:
                 cut = True
+                head = limit * 3 // 4
                 arguments = (
-                    f"{arguments[:_ARGUMENT_HEAD]}"
-                    f" [... {left_out} characters left out here ...] "
-                    f"{arguments[-_ARGUMENT_TAIL:]}"
+                    f"{arguments[:head]} [... {extra} characters left out here ...] "
+                    f"{arguments[head + extra:]}"
                 )
-            lines.append(f"[{role} TOOL CALL]: {name or 'unnamed tool'} {arguments}")
-    return "\n".join(lines), cut
+            label = f"{role} TOOL CALL {call_id}".rstrip()
+            lines.append(f"[{label}]: {name or 'unnamed tool'} {arguments}")
+    notes = ""
+    if left_out:
+        notes += "[Tool call arguments were left out before this summary]\n"
+    if cut:
+        notes += "[Long tool call arguments were shortened before this summary]\n"
+    return "\n".join(lines), notes
 
 
 def _count_messages_tokens(messages: list[dict]) -> int:
     """Approximate total tokens across the text and tool calls of all messages."""
     return sum(
         _count_tokens_approx(_message_text(m))
-        + sum(_count_tokens_approx(name + arguments) for name, arguments in _tool_calls(m))
+        + sum(_count_tokens_approx(name + arguments) for _, name, arguments in _tool_calls(m))
         for m in messages
     )
 
@@ -137,7 +165,7 @@ def compress(
     ollama_url: str = OLLAMA_URL,
     min_turns_to_compress: int = 6,
     summarizer: Summarizer | None = None,
-    include_tool_arguments: bool = True,
+    include_tool_arguments: bool | None = None,
 ) -> list[dict]:
     """Summarize older messages, keeping instructions and recent turns verbatim.
 
@@ -153,10 +181,13 @@ def compress(
             user-initiated turns are present.
         summarizer: Optional ``summarize(prompt) -> str`` callable. If None, falls back
             to a local Ollama adapter (qwen3:4b) for back-compat with the MVP.
-        include_tool_arguments: Send the arguments of older tool calls to the
-            summarizer. Set to False to send only the names of the tools. Above
-            2,000 characters, the middle of one call's arguments is left out, and
-            the prompt and the scaffold say so.
+        include_tool_arguments: True sends the arguments of older tool calls to the
+            summarizer, False sends only the names of the tools. By default, they are
+            sent only to the built-in Ollama summarizer at its default local address,
+            not to a ``summarizer`` you pass, another ``ollama_url``, a model tagged
+            "cloud", or through an HTTP proxy. Above 2,000 characters for one call,
+            or an even share of 8,000 for the calls of one message, the middle is
+            left out. The scaffold says when arguments were left out or cut.
 
     Returns:
         Compressed messages list in the same OpenAI format.
@@ -207,8 +238,12 @@ def compress(
     history_msgs = [m for m in older if m.get("role") not in _INSTRUCTION_ROLES]
     recent_msgs = messages[recent_start:]
 
+    # Arguments can hold secrets or whole files. Unless asked, they stay on this machine.
+    if include_tool_arguments is None:
+        include_tool_arguments = summarizer is None and _stays_local(model, ollama_url)
+
     # Format history for summarization
-    history_text, arguments_cut = _history_text(history_msgs, include_tool_arguments)
+    history_text, argument_notes = _history_text(history_msgs, include_tool_arguments)
 
     # Compress via the chosen summarizer (default: local Ollama, MVP back-compat)
     if summarizer is None:
@@ -238,9 +273,7 @@ def compress(
         "role": "system",
         "content": (
             f"[SCAFFOLD STATE — compressed from {len(history_msgs)} earlier messages]\n"
-            + ("[Long tool call arguments were shortened before this summary]\n"
-               if arguments_cut else "")
-            + summary
+            f"{argument_notes}{summary}"
         ),
     })
 

@@ -150,7 +150,7 @@ def test_string_only_chat_without_developer_messages_is_unchanged():
         "CONVERSATION TO COMPRESS:\n"
         "[USER]: user message 1.\n[ASSISTANT]: assistant message 1.\n"
         "[USER]: user message 2.\n[ASSISTANT]: assistant message 2.\n"
-        "[ASSISTANT TOOL CALL]: unnamed tool (no arguments)\n[TOOL]: Budget is $4,000\n"
+        "[ASSISTANT TOOL CALL call_1]: unnamed tool (no arguments)\n[TOOL call_1]: Budget is $4,000\n"
         "[USER]: user message 3.\n[ASSISTANT]: assistant message 3."
     )
     receipt = validate(messages, result, facts=["$4,000", "user message 7"])

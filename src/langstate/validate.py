@@ -71,39 +71,37 @@ def _contains_fact(haystack: str, key: str) -> bool:
     return re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", haystack) is not None
 
 
-def _argument_values(arguments: str) -> str:
-    """Keys and values of JSON arguments without JSON escapes, one per line.
+def _argument_fields(arguments: str) -> list[str]:
+    """Each key and value of JSON arguments, without JSON escapes.
 
-    Text that is not valid JSON is returned as it is.
+    Text that is not valid JSON is one field.
     """
     try:
-        # Keep numbers as they were written.
-        stack = [json.loads(arguments, parse_int=str, parse_float=str)]
+        # Keep repeated keys, and numbers as they were written.
+        stack = [json.loads(arguments, object_pairs_hook=list, parse_int=str, parse_float=str)]
     except (ValueError, RecursionError):
-        return arguments
-    lines = []
+        return [arguments]
+    fields = []
     while stack:
         node = stack.pop()
-        if isinstance(node, dict):
-            for key, value in reversed(node.items()):
-                stack += [value, key]
-        elif isinstance(node, list):
+        if isinstance(node, (list, tuple)):
             stack += reversed(node)
         else:
-            lines.append(node if isinstance(node, str) else json.dumps(node))
-    return "\n".join(lines)
+            fields.append(node if isinstance(node, str) else json.dumps(node))
+    return fields
 
 
-def _messages_text(messages: list[dict], raw_arguments: bool = False) -> str:
-    """Text and tool calls of all messages, optionally also the arguments as sent."""
-    lines = []
+def _messages_text(messages: list[dict]) -> str:
+    """Text of all messages, then each tool name and argument field on its own.
+
+    The fields are separated by a NUL character, which is neither whitespace nor
+    part of a word, so no fact is found across two of them.
+    """
+    fields = ["\n".join(_message_text(m) for m in messages)]
     for message in messages:
-        lines.append(_message_text(message))
-        for name, arguments in _tool_calls(message):
-            lines += [name, _argument_values(arguments)]
-            if raw_arguments:
-                lines.append(arguments)
-    return "\n".join(lines)
+        for _, name, arguments in _tool_calls(message):
+            fields += [name, *_argument_fields(arguments)]
+    return "\0".join(fields)
 
 
 def extract_facts(text: str) -> list[str]:
@@ -205,7 +203,8 @@ def validate(
     Args:
         before: original messages (pre-compression). Content may be a string or
             a list of parts; only the text parts of a list are read and counted.
-            Names and arguments of tool calls are read and counted too.
+            Names and arguments of tool calls are read and counted too. A fact must
+            lie within one name, key or value; words in a list are not joined.
         after: compressed messages returned by :func:`langstate.compress`.
         facts: optional explicit list of fact strings to check. If ``None``,
             facts are auto-extracted from ``before`` via :func:`extract_facts`
@@ -220,7 +219,7 @@ def validate(
     if facts is None:
         facts = extract_facts(_messages_text(before))
 
-    after_text = _norm(_messages_text(after, raw_arguments=True))
+    after_text = _norm(_messages_text(after))
     survived: list[str] = []
     dropped: list[str] = []
     for fact in facts:

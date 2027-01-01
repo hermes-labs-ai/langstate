@@ -61,9 +61,9 @@ from langstate.adapters import build, probe
 compressed = compress(messages)
 
 # Optional remote alternative. Older message content, including tool results and
-# tool call arguments but not system or developer messages, goes to the selected
-# provider. Only use data you can share. include_tool_arguments=False leaves the
-# arguments out.
+# tool names and IDs but not system or developer messages, goes to the selected provider.
+# Only use data you can share. Tool call arguments go there only with
+# include_tool_arguments=True.
 # compressed = compress(messages, summarizer=build("openai"))
 
 # Optional availability check sends a short test prompt.
@@ -86,7 +86,7 @@ compress(
     preserve_recent=4,         # user-initiated turns to keep (non-negative int)
     min_turns_to_compress=6,    # skip below this many user-initiated turns
     summarizer=None,           # defaults to local Ollama qwen3:4b
-    include_tool_arguments=True,  # False sends only the names of called tools
+    include_tool_arguments=None,  # None: arguments only to the built-in local Ollama
 )
 ```
 

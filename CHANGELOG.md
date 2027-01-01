@@ -2,17 +2,22 @@
 
 ## [0.2.7] - 2027-01-01
 
-- **Privacy:** `compress` now sends the names and arguments of older tool calls, such as file
-  paths and commands, to the summarizer you chose. With OpenAI, Anthropic or another remote
-  summarizer, they leave your machine. To leave the arguments out, call
-  `compress(messages, include_tool_arguments=False)`. The names are still sent.
-- Fix: a tool call without text reached the summarizer as `[ASSISTANT]: None`, so its file paths
-  and other arguments were lost. Above 2,000 characters, the middle of one call's arguments is
-  left out. The prompt says how much, and the scaffold says that it happened.
+- **Privacy:** `compress` now sends the names and IDs of older tool calls to the summarizer you
+  chose. Their arguments, such as file paths and commands, go by default only to the built-in
+  Ollama summarizer at its default local address. They are left out for OpenAI, Anthropic, any
+  other summarizer you pass, another `ollama_url`, a model tagged `cloud` and an HTTP proxy that
+  also covers localhost. Add `include_tool_arguments=True` to send them. `False` never does.
+- Fix: a tool call without text reached the summarizer as `[ASSISTANT]: None`. It now gets the
+  tool name, the call ID that matches the result, and the arguments or a note that they were left
+  out. The scaffold says so too.
+- One call sends at most 2,000 characters of arguments, and the calls of one message share 8,000
+  evenly. Beyond that the middle is left out. The prompt says how much, and the scaffold says
+  that it happened.
 - Fix: `validate` reads the names and arguments of tool calls. An unchanged chat no longer loses
-  a path that only a tool call names. Without `facts=[...]`, more facts can be found and
-  reported as dropped, and values from arguments can appear in a receipt you log. The size
-  change now counts tool calls too.
+  a path that only a tool call names. A phrase must lie within one name, key or value, so a
+  command stored as a list of words is reported as missing. Without `facts=[...]`, more facts can
+  be found and reported as dropped, and values from arguments can appear in a receipt you log.
+  The size change now counts tool calls too.
 - Fix: with no facts to look for, `Receipt.summary()` says that nothing was checked instead of
   `0/0 facts survived (100%)`. `ok` is still `True` and `survival_rate` still `1.0`, so check
   `total` as well.
