@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from langstate.compress import _count_messages_tokens, _message_text
 
 _WS = re.compile(r"\s+")
+_WORD = re.compile(r"\w")
 
 # Salient-fact patterns. Deliberately conservative: money, ratios, percentages,
 # multi-digit numbers, acronyms, and proper nouns — the token classes that carry
@@ -68,7 +69,13 @@ def _contains_fact(haystack: str, key: str) -> bool:
     sides of the match blocks those, while leaving punctuation-led facts like
     ``$4,000`` / ``90.1%`` and multiword facts untouched.
     """
-    return re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", haystack) is not None
+    at = haystack.find(key)
+    while at >= 0:
+        end = at + len(key)
+        if not _WORD.match(haystack[max(at - 1, 0):at]) and not _WORD.match(haystack[end:end + 1]):
+            return True
+        at = haystack.find(key, at + 1)
+    return False
 
 
 def _get(obj: object, name: str) -> object:
@@ -272,13 +279,16 @@ def validate(
         facts = list(found.values())
 
     texts = dict.fromkeys(map(_norm, after_fields))
+    # NUL is not part of a word. So a fact without NUL is in this text, at word
+    # boundaries, exactly if it is in one of the fields.
+    joined = "\0".join(texts)
     survived: list[str] = []
     dropped: list[str] = []
     for fact in facts:
         key = _norm(fact)
-        # A fact that is a whole field is found at once. The rest needs a search.
         if key and (
-            key in texts or any(key in text and _contains_fact(text, key) for text in texts)
+            key in texts
+            or any(_contains_fact(text, key) for text in (texts if "\0" in key else [joined]))
         ):
             survived.append(fact)
         else:

@@ -173,12 +173,15 @@ def test_decoded_values_are_read_as_json_writes_them():
     assert receipt.dropped == ["INF", "Mode", "FAST"]
 
 
-def test_many_ids_in_one_argument_are_found_quickly():
-    ids = [str(n) for n in range(10000, 60000)]
-    chat = [_call("[" + ",".join(ids) + "]")]
-    start = time.perf_counter()
-    assert validate(chat, chat, facts=ids).ok
-    assert time.perf_counter() - start < 10  # 30 s when each fact searched every field
+@pytest.mark.parametrize("field", ["{}", "order {} paid"])
+def test_many_ids_in_one_argument_are_checked_quickly(field):
+    ids = [str(n) for n in range(10000, 20000)]
+    missing = [f"x{n}" for n in ids]
+    chat = [_call(json.dumps([field.format(n) for n in ids]))]
+    start = time.process_time()
+    receipt = validate(chat, chat, facts=ids + missing)
+    assert (receipt.survived, receipt.dropped) == (ids, missing)
+    assert time.process_time() - start < 15  # 58 s when each fact searched every field
 
 
 def test_container_that_holds_itself_is_read_once():
