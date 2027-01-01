@@ -21,11 +21,11 @@ you cannot verify before drawing conclusions.
 2. In a temporary folder outside the project, save `original.txt`,
    `handoff.txt` and `phrases.txt` with one phrase per line. Run the check
    there. It needs [uv](https://docs.astral.sh/uv/), which downloads
-   `langstate==0.2.5` from PyPI on the first run. The check itself runs locally
+   `langstate==0.2.6` from PyPI on the first run. The check itself runs locally
    and calls no model.
 
 ```bash
-uv run --no-project --python '>=3.10' --with langstate==0.2.5 python -I - original.txt handoff.txt phrases.txt <<'PY'
+uv run --no-project --python '>=3.10' --with langstate==0.2.6 python -I - original.txt handoff.txt phrases.txt <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -48,7 +48,7 @@ PY
 ```
 
    Without uv, run `python3 -m venv check` with Python 3.10 or later, then
-   `check/bin/python -m pip install langstate==0.2.5`. Start the same script
+   `check/bin/python -m pip install langstate==0.2.6`. Start the same script
    with `check/bin/python -I -` in place of everything before `original.txt`.
 
 3. The checker lowercases text and collapses whitespace. Matches cannot

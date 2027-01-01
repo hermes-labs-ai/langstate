@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.2.6] - 2027-01-01
 
 - Package the `langstate-handoff` skill as a Claude Code plugin. The skill now says when to use it
   and reads the texts from files.

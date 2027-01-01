@@ -23,11 +23,11 @@ before counting contractor hours twice.
 ## Try it in two minutes
 
 Use a Python 3.10+ virtual environment. This experimental library's offline
-demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.5/src/langstate/cli.py#L12-L59)
+demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.6/src/langstate/cli.py#L12-L59)
 and needs no model or API key.
 
 ```bash
-pip install langstate==0.2.5
+pip install langstate==0.2.6
 langstate --version
 langstate demo
 ```

@@ -1,6 +1,6 @@
 {
   "name": "langstate",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Check a handoff note or compaction summary against the original text for missing or reversed conditions. LangState looks up the phrases you choose; your agent compares the meaning. It cannot prevent or undo compaction.",
   "author": {
     "name": "Hermes Labs",
