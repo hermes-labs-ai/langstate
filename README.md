@@ -23,11 +23,11 @@ before counting contractor hours twice.
 ## Try it in two minutes
 
 Use a Python 3.10+ virtual environment. This experimental library's offline
-demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.6/src/langstate/cli.py#L12-L59)
+demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.7/src/langstate/cli.py#L12-L59)
 and needs no model or API key.
 
 ```bash
-pip install langstate==0.2.6
+pip install langstate==0.2.7
 langstate --version
 langstate demo
 ```
@@ -103,6 +103,12 @@ case and differences in whitespace. When a message's content is a list of
 parts, it reads the text parts and skips images, audio and files. It checks
 literal text and can miss a paraphrase. Compression is lossy. Keep the
 original when exact history matters.
+
+`validate` also reads the names and arguments of tool calls. There, a phrase
+must lie within one name, key or value, so a command stored as a list of words
+is reported as missing. Tool calls do not reach the summary yet: a path that
+appears only in an older call is lost, and `validate` reports it if you ask for
+it. Sending tool calls to the summarizer is planned for a later version.
 
 LangState has no runtime dependencies beyond the standard library. To try
 the default summarizer, prepare a local [Ollama](https://ollama.com/) model once:
@@ -193,7 +199,11 @@ model against the facts your application actually needs.
 `Receipt.ok` is true only when every requested string occurs in the compressed
 messages after case-and-whitespace normalization. It cannot credit a paraphrase,
 so it is intentionally conservative. Use explicit `facts=[...]` for a focused
-contract; automatic fact extraction is a convenience heuristic.
+contract; automatic fact extraction is a convenience heuristic. It does not
+look for file paths, so name those yourself.
+
+With no facts to look for, the summary says that nothing was checked. `ok` is
+still true then, so a test should also require `receipt.total > 0`.
 
 For persisted coding sessions, the [Cake handoff example](https://github.com/hermes-labs-ai/langstate/blob/main/examples/CAKE-LANGSTATE.md)
 keeps each task outcome and its paired tool evidence available for the next review.

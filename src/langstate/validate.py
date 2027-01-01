@@ -28,6 +28,7 @@ receipt: a green receipt means the literal facts are demonstrably there.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 
@@ -56,7 +57,8 @@ _PROPER_STOP = {
 
 
 def _norm(s: str) -> str:
-    return _WS.sub(" ", s).strip().lower()
+    # NUL separates fields in validate, so it must not occur inside one.
+    return _WS.sub(" ", s.replace("\0", "\ufffd")).strip().lower()
 
 
 def _contains_fact(haystack: str, key: str) -> bool:
@@ -70,8 +72,60 @@ def _contains_fact(haystack: str, key: str) -> bool:
     return re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", haystack) is not None
 
 
-def _messages_text(messages: list[dict]) -> str:
-    return "\n".join(_message_text(m) for m in messages)
+def _get(obj: object, name: str) -> object:
+    """Read a field from a dict or from an SDK object."""
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
+def _values(node: object) -> list[str]:
+    """Every key and value of decoded JSON, in order."""
+    found = []
+    stack = [node]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            node = [part for item in node.items() for part in item]
+        if isinstance(node, (list, tuple)):
+            stack += reversed(node)
+        elif node is None or isinstance(node, bool):
+            found.append(json.dumps(node))
+        else:
+            found.append(str(node))
+    return found
+
+
+def _tool_call_fields(message: dict) -> list[str]:
+    """The name and each argument key and value of a message's tool calls."""
+    calls = message.get("tool_calls")
+    bodies = [
+        _get(call, "function") or _get(call, "custom")
+        for call in (calls if isinstance(calls, (list, tuple)) else ())
+    ]
+    bodies.append(message.get("function_call"))  # the older, single-call format
+    fields = []
+    for body in bodies:
+        name, arguments = _get(body, "name"), _get(body, "arguments")
+        if isinstance(arguments, str):
+            try:
+                # Keep repeated keys, and numbers as they were written.
+                arguments = json.loads(
+                    arguments, object_pairs_hook=list, parse_int=str, parse_float=str
+                )
+            except (ValueError, RecursionError):
+                pass  # not JSON: one field of text
+        elif arguments is None:
+            arguments = _get(body, "input")  # custom tools: free text, never decoded
+        if name:
+            fields.append(str(name))
+        if arguments is not None:
+            fields += _values(arguments)
+    return fields
+
+
+def _fields(messages: list[dict]) -> list[str]:
+    """The text of all messages, then each tool call field on its own."""
+    text = "\n".join(_message_text(m) for m in messages)
+    return [text, *(field for m in messages for field in _tool_call_fields(m))]
 
 
 def extract_facts(text: str) -> list[str]:
@@ -108,7 +162,11 @@ def extract_facts(text: str) -> list[str]:
 
 @dataclass
 class Receipt:
-    """Result of a facts-survived check. Truthy iff nothing was dropped."""
+    """Result of a facts-survived check. Truthy iff nothing was dropped.
+
+    With no facts to look for, nothing can be dropped: ``ok`` is True and
+    ``survival_rate`` is 1.0. Check ``total`` as well before you rely on them.
+    """
 
     facts_checked: list[str]
     survived: list[str]
@@ -138,9 +196,11 @@ class Receipt:
         return self.ok
 
     def summary(self) -> str:
-        pct = round(self.survival_rate * 100)
         red = round(self.token_reduction * 100)
         size_change = f"{red}% smaller" if red >= 0 else f"{abs(red)}% larger"
+        if not self.total:
+            return f"Nothing was checked: no facts to look for · {size_change}"
+        pct = round(self.survival_rate * 100)
         head = f"{len(self.survived)}/{self.total} facts survived ({pct}%) · {size_change}"
         if self.dropped:
             head += f" · DROPPED: {', '.join(self.dropped)}"
@@ -167,6 +227,8 @@ def validate(
     Args:
         before: original messages (pre-compression). Content may be a string or
             a list of parts; only the text parts of a list are read and counted.
+            Names, argument keys and argument values of tool calls are read too, but
+            not counted. A fact must lie within one of them.
         after: compressed messages returned by :func:`langstate.compress`.
         facts: optional explicit list of fact strings to check. If ``None``,
             facts are auto-extracted from ``before`` via :func:`extract_facts`
@@ -179,9 +241,9 @@ def validate(
         (``42`` does not survive inside ``142``, nor ``API`` inside ``rapid``).
     """
     if facts is None:
-        facts = extract_facts(_messages_text(before))
+        facts = extract_facts("\0".join(_fields(before)))
 
-    after_text = _norm(_messages_text(after))
+    after_text = "\0".join(map(_norm, _fields(after)))
     survived: list[str] = []
     dropped: list[str] = []
     for fact in facts:

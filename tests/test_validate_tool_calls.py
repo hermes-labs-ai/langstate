@@ -1,0 +1,116 @@
+"""validate reads tool calls field by field, and an empty check says so."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from langstate import compress, validate
+
+PATH = "/srv/prod/customers.db"
+
+
+def _call(arguments, content=None, name="delete_file"):
+    function = {"name": name, "arguments": arguments}
+    call = {"id": "c1", "type": "function", "function": function}
+    return {"role": "assistant", "content": content, "tool_calls": [call]}
+
+
+def _custom(text, name="write"):
+    call = {"id": "c1", "type": "custom", "custom": {"name": name, "input": text}}
+    return {"role": "assistant", "content": None, "tool_calls": [call]}
+
+
+@pytest.mark.parametrize(
+    ("message", "fact"),
+    [
+        (_call(json.dumps({"path": PATH})), PATH),
+        (_call(json.dumps({"path": PATH})), "delete_file"),
+        (_call(json.dumps({"dry_run": True})), "dry_run"),
+        (_call(json.dumps({"edits": [{"path": "C:\\Users\\dana"}]})), "C:\\Users\\dana"),
+        (_call(json.dumps({"text": "first\nkeep the bucket"})), "keep the bucket"),
+        (_call(json.dumps({"city": "Bogotá"})), "Bogotá"),
+        (_call('{"limit":4000.50,"force":true,"x":null}'), "4000.50"),
+        (_call('{"limit":4000.50,"force":true,"x":null}'), "true"),
+        (_call('{"limit":4000.50,"force":true,"x":null}'), "null"),
+        (_call('{"path":"/a","path":"/b"}'), "/a"),
+        (_call('{"path": "/srv/a'), "/srv/a"),
+        (_call("[" * 200_000), "delete_file"),
+        (_call({"path": PATH, "depth": 2}), PATH),
+        (_call(None, content="Deleting it."), "Deleting it."),
+        (_custom("rm /srv/a"), "rm /srv/a"),
+        (_custom('"alpha\\nbeta"'), '"alpha\\nbeta"'),
+        (_custom("a\0b"), "a\0b"),
+        ({"role": "assistant", "function_call": {"name": "old", "arguments": '{"p":"/o"}'}}, "/o"),
+        (
+            {"role": "assistant", "tool_calls": [
+                SimpleNamespace(function=SimpleNamespace(name="sdk", arguments='{"p":"/s"}')),
+            ]},
+            "/s",
+        ),
+    ],
+)
+def test_fact_in_a_tool_call_is_found_or_reported_missing(message, fact):
+    assert validate([message], [message], facts=[fact]).survived == [fact]
+    after = [{"role": "system", "content": "- state"}]
+    assert validate([message], after, facts=[fact]).dropped == [fact]
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        [_call('{"never":"delete"}')],
+        [_call('{"note":"never","delete":true}')],
+        [_call('{"a":"never","b":"delete"}')],
+        [_call('{"a":["never","delete"]}')],
+        [_call('{"a":[["never"],{"b":{"delete":1}}]}')],
+        [_call({"a": "never", "b": "delete"})],
+        [_call('{"a":"never "}'), _call('{"b":" delete"}')],
+        [_custom("never"), _custom("delete")],
+        [_custom('"never\\ndelete"')],
+        [_call('"delete"', content="never")],
+        [_call("", content="never", name="delete")],
+        [_call("delete", name="never")],
+        [_call('"never"'), {"role": "tool", "content": "delete"}],
+    ],
+)
+def test_separate_fields_are_not_joined(after):
+    for fact in ("never delete", "never\0delete"):
+        assert validate([], after, facts=[fact]).dropped == [fact]
+
+
+@pytest.mark.parametrize("calls", [None, [], 3, "text", [None], [{}], [{"function": None}], [5]])
+def test_unusable_tool_calls_are_skipped(calls):
+    message = {"role": "assistant", "content": "May 5", "tool_calls": calls}
+    assert validate([message], [message], facts=["May 5"]).ok
+
+
+def test_automatic_facts_read_tool_calls_field_by_field():
+    chat = [_call(json.dumps({"a": "Hermes", "b": "Labs", "city": "Bogotá"}), name="Read")]
+    receipt = validate(chat, chat)
+    assert sorted(receipt.survived) == ["Hermes", "Labs", "Read"]
+    assert receipt.ok
+    assert receipt.tokens_before == 0  # the size figure counts message text only
+
+
+def test_receipt_reports_a_detail_that_only_an_older_call_had():
+    messages = [{"role": "user", "content": "deploy"}, _call('{"cluster":"EKS"}')]
+    messages += [{"role": "user", "content": "next"}]
+    prompts = []
+    result = compress(
+        messages,
+        preserve_recent=1,
+        min_turns_to_compress=1,
+        summarizer=lambda prompt: prompts.append(prompt) or "- state",
+    )
+    # compress does not send tool calls yet, so the receipt is right to report it.
+    assert prompts[0].endswith("[USER]: deploy\n[ASSISTANT]: None")
+    assert validate(messages, result).dropped == ["EKS"]
+
+
+def test_check_without_facts_says_nothing_was_checked():
+    before = [{"role": "user", "content": "never delete the staging bucket"}]
+    after = [{"role": "system", "content": "delete the staging bucket"}]
+    receipt = validate(before, after)
+    assert receipt.summary() == "Nothing was checked: no facts to look for · 14% smaller"
+    assert (receipt.total, receipt.ok, receipt.survival_rate) == (0, True, 1.0)
