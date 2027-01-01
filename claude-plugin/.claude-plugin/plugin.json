@@ -1,0 +1,14 @@
+{
+  "name": "langstate",
+  "version": "0.2.5",
+  "description": "Check a handoff note or compaction summary against the original text for missing or reversed conditions. LangState looks up the phrases you choose; your agent compares the meaning. It cannot prevent or undo compaction.",
+  "author": {
+    "name": "Hermes Labs",
+    "email": "roli@hermes-labs.ai",
+    "url": "https://github.com/hermes-labs-ai"
+  },
+  "homepage": "https://hermes-labs.ai/langstate",
+  "repository": "https://github.com/hermes-labs-ai/langstate",
+  "license": "Apache-2.0",
+  "keywords": ["handoff", "compaction", "context-compression", "agent", "developer-tools"]
+}
