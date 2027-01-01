@@ -34,7 +34,7 @@ def _install_fake_openai(monkeypatch, content):
 def test_openai_rejects_empty_summary(monkeypatch, content):
     _install_fake_openai(monkeypatch, content)
 
-    summarize = adapters.make_openai("gpt-4o-mini")
+    summarize = adapters.openai("test-key", model="gpt-4o-mini")
 
     with pytest.raises(RuntimeError, match="openai returned empty content"):
         summarize("synthetic prompt")
@@ -55,6 +55,6 @@ def test_probe_reports_openai_unavailable_for_empty_summary(monkeypatch, content
 def test_openai_returns_trimmed_non_empty_summary(monkeypatch):
     _install_fake_openai(monkeypatch, "  synthetic summary  \n")
 
-    summarize = adapters.make_openai("gpt-4o-mini")
+    summarize = adapters.openai("test-key", model="gpt-4o-mini")
 
     assert summarize("synthetic prompt") == "synthetic summary"
