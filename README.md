@@ -248,7 +248,7 @@ semantic preservation claim about the model-generated summary.
 
 Ollama runs locally by default. If you choose OpenAI or Anthropic,
 LangState sends the content of older messages other than `system` and
-`developer`, including tool results and the names and IDs of tool calls, to
+`developer`, including tool results and the names of tool calls, to
 that provider for summarization. Only use data you can share.
 
 | Option | Default/model | What you provide |
@@ -278,9 +278,9 @@ Arguments can hold secrets or whole files. By default:
 
 | Your summarizer | Arguments of older tool calls |
 |---|---|
-| Built-in Ollama, default address | Sent |
+| Built-in Ollama, default address | Sent, newest first, within the limit below |
 | `build("openai")`, `build("anthropic")`, `build("local")` or your own function | Left out |
-| Another `ollama_url`, a model tagged `cloud`, or an HTTP proxy that also covers localhost | Left out |
+| Another `ollama_url` or a model tagged `cloud` | Left out |
 
 Pass `include_tool_arguments=True` to send them anyway, or `False` to never send
 them. When they are left out, the scaffold says so and the summarizer gets only
@@ -288,13 +288,24 @@ the tool's name. `validate` reports a path you ask for as dropped unless it
 appears elsewhere in the result. Arguments repeated in a message or a tool
 result are still sent.
 
-LangState cannot see whether your local Ollama passes the request on, for
+Requests to the default address go straight to Ollama on this machine, even if a
+proxy is set. LangState cannot see whether your local Ollama passes the request on, for
 example for a cloud model you copied to another name. Use `False` there.
 
 One call sends at most 2,000 characters of arguments, and the calls of one
-message share 8,000 evenly. Beyond that the middle is left out, and both the
-prompt and the scaffold say so. There is no limit for the whole history. A long
-one can exceed what a small local model reads.
+message share 8,000 evenly. Beyond that the middle is left out and marked.
+
+Tool calls never make the whole prompt longer than about 6,000 characters, or
+than it would be without them. Non-Latin text and digits count more. Calls are
+described from the newest back: first with arguments, then by name. Calls that no
+longer fit add nothing. The scaffold says how many calls have details left out.
+
+`include_tool_arguments=True` lifts the limit for the whole prompt. Ollama's default
+context can be 4,096 tokens. From a longer prompt it can drop the start, which holds
+the instructions and your oldest messages, and it notes that only in the server
+log. Use `True` with a model and context size that can read the whole history.
+Messages and tool results are never limited, so a long chat can exceed the context
+without any tool calls too.
 
 Version 0.2.6 and earlier sent no tool calls.
 

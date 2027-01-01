@@ -2,17 +2,23 @@
 
 ## [0.2.7] - 2027-01-01
 
-- **Privacy:** `compress` now sends the names and IDs of older tool calls to the summarizer you
+- **Privacy:** `compress` now sends the names of older tool calls to the summarizer you
   chose. Their arguments, such as file paths and commands, go by default only to the built-in
   Ollama summarizer at its default local address. They are left out for OpenAI, Anthropic, any
-  other summarizer you pass, another `ollama_url`, a model tagged `cloud` and an HTTP proxy that
-  also covers localhost. Add `include_tool_arguments=True` to send them. `False` never does.
+  other summarizer you pass, another `ollama_url` and a model tagged `cloud`. Add
+  `include_tool_arguments=True` to send them. `False` never does.
+- **Changed route:** requests to Ollama at the default address no longer go through an HTTP proxy.
+  If you need the proxy, pass `ollama_url="http://127.0.0.1:11434/api/chat"`. Arguments are then
+  left out by default.
 - Fix: a tool call without text reached the summarizer as `[ASSISTANT]: None`. It now gets the
-  tool name, the call ID that matches the result, and the arguments or a note that they were left
+  tool name, a number that matches the result, and the arguments or a note that they were left
   out. The scaffold says so too.
 - One call sends at most 2,000 characters of arguments, and the calls of one message share 8,000
-  evenly. Beyond that the middle is left out. The prompt says how much, and the scaffold says
-  that it happened.
+  evenly. Beyond that the middle is left out and marked.
+- Tool calls never make the whole prompt longer than about 6,000 characters, or than it would be
+  without them, because Ollama can drop the start of a long prompt. The newest calls come first.
+  The scaffold says how many calls have details left out. `include_tool_arguments=True` has no
+  such limit.
 - Fix: `validate` reads the names and arguments of tool calls. An unchanged chat no longer loses
   a path that only a tool call names. A phrase must lie within one name, key or value, so a
   command stored as a list of words is reported as missing. Without `facts=[...]`, more facts can

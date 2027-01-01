@@ -99,8 +99,8 @@ def _messages_text(messages: list[dict]) -> str:
     """
     fields = ["\n".join(_message_text(m) for m in messages)]
     for message in messages:
-        for _, name, arguments in _tool_calls(message):
-            fields += [name, *_argument_fields(arguments)]
+        for _, name, arguments, free_text in _tool_calls(message):
+            fields += [name, *([arguments] if free_text else _argument_fields(arguments))]
     return "\0".join(fields)
 
 
@@ -224,7 +224,7 @@ def validate(
     dropped: list[str] = []
     for fact in facts:
         key = _norm(fact)
-        if key and _contains_fact(after_text, key):
+        if key and "\0" not in key and _contains_fact(after_text, key):
             survived.append(fact)
         else:
             dropped.append(fact)

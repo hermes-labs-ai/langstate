@@ -60,8 +60,11 @@ def ollama(
             "options": {"num_predict": num_predict, "temperature": temperature},
         }).encode()
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+        open_url = urllib.request.urlopen
+        if url == OLLAMA_URL:  # this machine: never through a proxy
+            open_url = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with open_url(req, timeout=timeout) as resp:
                 result = json.loads(resp.read())
         except (urllib.error.URLError, OSError) as e:
             raise AdapterUnavailable(f"ollama unreachable at {url}: {e}") from e

@@ -61,7 +61,7 @@ from langstate.adapters import build, probe
 compressed = compress(messages)
 
 # Optional remote alternative. Older message content, including tool results and
-# tool names and IDs but not system or developer messages, goes to the selected provider.
+# tool names but not system or developer messages, goes to the selected provider.
 # Only use data you can share. Tool call arguments go there only with
 # include_tool_arguments=True.
 # compressed = compress(messages, summarizer=build("openai"))
