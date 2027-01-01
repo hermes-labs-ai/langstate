@@ -2,6 +2,7 @@
 
 ## [0.2.6] - 2027-01-01
 
+- Cover multiple earlier system messages across the compression boundary in `tests/test_compress.py` (#42).
 - Add a portable plugin manifest and a [Codex handoff example](examples/CODEX-HANDOFF.md)
   that separates missing phrases from changes in meaning.
 - Package the `langstate-handoff` skill as a Claude Code plugin. The skill now says when to use it

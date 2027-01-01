@@ -248,3 +248,67 @@ def test_mid_conversation_system_message_in_recent_tail_keeps_its_position():
     assert result[1]["content"].startswith("[SCAFFOLD STATE — compressed from 6 earlier messages]")
     assert result[2:] == msgs[recent_start:]
     assert sum(m == mid_system for m in result) == 1
+
+
+def test_multiple_earlier_system_messages_are_preserved_ahead_of_scaffold():
+    sys_one = {"role": "system", "content": "Primary system instruction."}
+    sys_two = {"role": "system", "content": "Secondary policy reminder."}
+    sys_tail = {"role": "system", "content": "Tail locale switch."}
+
+    earlier_non_system = [
+        {"role": "user", "content": "Turn 1 user"},
+        {"role": "assistant", "content": "Turn 1 assistant"},
+        {"role": "user", "content": "Turn 2 user"},
+        {"role": "assistant", "content": "Turn 2 assistant"},
+    ]
+    tail_messages = [
+        {"role": "user", "content": "Turn 3 user"},
+        {"role": "assistant", "content": "Turn 3 assistant"},
+        sys_tail,
+        {"role": "user", "content": "Turn 4 user"},
+        {"role": "assistant", "content": "Turn 4 assistant"},
+    ]
+    msgs = [sys_one, *earlier_non_system[:2], sys_two, *earlier_non_system[2:], *tail_messages]
+
+    prompts = []
+
+    def recording_summarizer(prompt: str) -> str:
+        prompts.append(prompt)
+        return "Fixed summary."
+
+    result = compress(
+        msgs,
+        preserve_recent=2,
+        min_turns_to_compress=4,
+        summarizer=recording_summarizer,
+    )
+
+    assert result[:2] == [sys_one, sys_two]
+    assert sum(m == sys_one for m in result) == 1
+    assert sum(m == sys_two for m in result) == 1
+    assert result[2]["content"].startswith("[SCAFFOLD STATE — compressed from 4 earlier messages]")
+    assert "Fixed summary." in result[2]["content"]
+    assert result[3:] == tail_messages
+    assert len(prompts) == 1
+    for m in earlier_non_system:
+        assert m["content"] in prompts[0]
+    for s in (sys_one, sys_two, sys_tail):
+        assert s["content"] not in prompts[0]
+    for m in tail_messages:
+        if m["role"] != "system":
+            assert m["content"] not in prompts[0]
+
+    # preserve_recent=0 retains all system messages ahead of the scaffold without a recent tail.
+    prompts_zero = []
+    result_zero = compress(
+        msgs,
+        preserve_recent=0,
+        min_turns_to_compress=4,
+        summarizer=lambda p: prompts_zero.append(p) or "Full summary.",
+    )
+    assert result_zero[:3] == [sys_one, sys_two, sys_tail]
+    assert len(result_zero) == 4
+    assert result_zero[3]["content"].startswith("[SCAFFOLD STATE — compressed from 8 earlier messages]")
+    assert len(prompts_zero) == 1
+    for s in (sys_one, sys_two, sys_tail):
+        assert s["content"] not in prompts_zero[0]
