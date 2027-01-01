@@ -57,15 +57,20 @@ def ollama(
     """Build a summarizer that calls a local Ollama model.
 
     By default the context is as large as the prompt and the answer can need, up to
-    16,384 tokens, then the server's own default is tried. ``num_ctx`` sets a fixed
-    size instead: larger for longer chats, smaller to save memory. The answer gets
-    at most half of it, and a summary cut off there says so. What still does not fit
-    is left out of the middle of the prompt, and the summary starts with a note.
+    16,384 tokens or twice ``num_predict`` if that is more. Then the server's own
+    default is tried. ``num_ctx`` sets a fixed size instead: larger for longer
+    chats, smaller to save memory. The answer then gets at most half of it. Without
+    a positive ``num_predict`` the answer limit is half the context, 8,192 tokens by
+    default. A summary cut off there says so. What still does not fit is left out of
+    the middle of the prompt, and the summary starts with a note. ``timeout`` counts
+    for each request, and there can be several.
     """
     if num_ctx is not None and (type(num_ctx) is not int or num_ctx < 1024):
         raise ValueError(f"num_ctx must be an integer of at least 1024, got {num_ctx!r}")
     largest = num_ctx or max(_LARGEST_CONTEXT, 2 * num_predict)
     answer = num_predict if 0 < num_predict < largest // 2 else largest // 2
+
+    refuses: list[bool] = []
 
     def _ask(prompt: str, context: int | None) -> str | None:
         """The summary, or None if prompt and answer do not fit in the context."""
@@ -110,10 +115,11 @@ def ollama(
             raise RuntimeError(f"Ollama returned empty content. Increase {limit}.")
         if result.get("done_reason") == "length":
             content = f"[This summary was cut off after {answer} tokens and is incomplete]\n{content}"
-        if (context is None or _most_tokens(prompt) > context) and not _refuses():
+        # An older server can also use less context than requested, so size proves nothing.
+        if not _refuses():
             content = (
-                "[This Ollama version may have dropped the oldest messages without saying so. "
-                f"Version 0.12.6 or later refuses instead]\n{content}"
+                "[LangState cannot confirm that Ollama read the whole chat, because its version is "
+                f"unknown or older than 0.12.6. The oldest messages may be missing.]\n{content}"
             )
         return content
 
@@ -122,41 +128,57 @@ def ollama(
         return len(prompt.encode("utf-8", "replace")) + _TEMPLATE_TOKENS + answer
 
     def _refuses() -> bool:
-        """Whether this Ollama knows "truncate" and "shift" for chats."""
+        """Whether this Ollama knows "truncate" and "shift" for chats. Asked only once."""
+        if refuses:
+            return refuses[0]
         try:
             address = url.rpartition("/api/")[0] + "/api/version"
             with urllib.request.urlopen(address, timeout=10) as resp:
                 version = re.match(r"(\d+)\.(\d+)\.(\d+)", json.loads(resp.read())["version"])
-            return tuple(map(int, version.groups())) >= (0, 12, 6)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return False  # unknown, so do not promise anything
+            refuses.append(tuple(map(int, version.groups())) >= (0, 12, 6))
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
+            refuses.append(False)  # unknown, so do not promise anything
+        return refuses[0]
+
+    def _shorter(chat: str) -> list[tuple[int | None, int]]:
+        """Contexts and chat lengths to try, at most 12, if the whole chat does not fit."""
+        # Real text has about 4 bytes per token. Halving covers denser text.
+        size = len(chat.encode("utf-8", "replace")) or 1
+        first = min(len(chat) * 3 // 4, 4 * (largest - answer) * len(chat) // size)
+        known = [(largest, first >> step) for step in range(8)]
+        if num_ctx:
+            return known
+        # The server's default may be larger. If so, more of the chat fits there.
+        default = [(None, len(chat) * part // 8) for part in (6, 4, 2, 1)]
+        return [(context, keep) for context, keep in default if keep > first] + known
 
     def _call(prompt: str) -> str:
         # Steps of 4,096 save Ollama from loading the model again for each chat.
         content = _ask(prompt, num_ctx or min(-(-_most_tokens(prompt) // 4096) * 4096, largest))
         if content is None and not num_ctx:
             content = _ask(prompt, None)
+        if content is not None:
+            return content
         before, start, chat = prompt.partition(_CHAT_START)
         if not start:  # some other prompt
             before, chat = "", prompt
-        keep = min(len(chat), 8 * (largest - answer))
-        note = ""
-        while content is None:
-            keep //= 2
+        for context, keep in _shorter(chat):
             if keep < 200:
-                raise RuntimeError(f"The prompt does not fit in Ollama's context at {url}. Increase num_ctx.")
+                break
             left = len(chat) - keep
             head = keep // 2
-            note = (
-                f"[The chat was too long for the model: {left} of {len(chat)} characters, all from "
-                "its middle, were left out before this summary. Rules and facts from there are missing]\n"
-            )
             content = _ask(
                 f"{before}{start}{chat[:head]}\n[... {left} characters left out here ...]\n"
                 f"{chat[head + left:]}",
-                largest,
+                context,
             )
-        return note + content
+            if content is not None:
+                return (
+                    f"[The chat was too long for the model: {left} of {len(chat)} characters, all "
+                    "from its middle, were left out before this summary. Rules and facts found only "
+                    f"in the omitted text may be missing.]\n{content}"
+                )
+        raise RuntimeError(f"The prompt does not fit in Ollama's context at {url}. Increase num_ctx.")
 
     return _call
 

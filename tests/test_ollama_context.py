@@ -27,10 +27,16 @@ def ollama(monkeypatch):
         error = None
         delay = 0
         silent = False
+        refuse_all = False
+        version_requests = 0
         version = "0.40.25"
 
         def do_GET(self):
             assert self.path == "/api/version"
+            Stub.version_requests += 1
+            if Stub.version == "not HTTP":
+                self.wfile.write(b"broken\r\n\r\n")
+                return
             self.answer(200, {"version": Stub.version} if Stub.version else {})
 
         def do_POST(self):
@@ -44,7 +50,7 @@ def ollama(monkeypatch):
                 status, reply = Stub.error, {"error": "model not found"}
             elif Stub.silent:
                 reply = {"message": {"content": ""}, "done_reason": "length"}
-            elif size >= context and Stub.version != "0.12.5":
+            elif Stub.refuse_all or (size >= context and Stub.version != "0.12.5"):
                 assert body["truncate"] is False
                 assert body["shift"] is False
                 status = 400
@@ -177,15 +183,59 @@ def test_own_size_leaves_half_for_the_chat(ollama):
     assert ollama.requests[0]["options"]["num_predict"] == 2048
 
 
-@pytest.mark.parametrize("version", ["0.12.5", None])
-def test_old_or_unknown_server_gets_a_warning_only_if_it_may_have_cut(ollama, version):
+@pytest.mark.parametrize("version", ["0.12.5", "0.9.0", "dev", "not HTTP", None])
+@pytest.mark.parametrize("size", [100, 6000, 50_000])
+def test_old_or_unknown_server_gets_a_warning(ollama, version, size):
     ollama.version = version
-    assert "may have dropped" not in _scaffold(6000)  # fits whatever a token is
-    assert "may have dropped the oldest messages" in _scaffold(50_000)
+    assert "cannot confirm that Ollama read the whole chat" in _scaffold(size)
 
 
-def test_new_server_gets_no_warning(ollama):
-    assert "may have dropped" not in _scaffold(20_000)
+@pytest.mark.parametrize("version", ["0.12.6", "0.12.6-rc1", "0.40.25", "1.0.0"])
+def test_new_server_gets_no_warning(ollama, version):
+    ollama.version = version
+    assert "cannot confirm" not in _scaffold(20_000)
+
+
+@pytest.mark.parametrize("version", ["0.40.25", "0.12.5", None])
+def test_version_is_asked_once_per_adapter(ollama, version):
+    ollama.version = version
+    summarize = adapters.ollama(url=adapters.OLLAMA_URL)
+    first, second = summarize("A chat."), summarize("Another chat.")
+    assert first == second
+    assert ("cannot confirm" in first) == (version != "0.40.25")
+    assert ollama.version_requests == 1
+
+
+def test_chat_slightly_over_a_large_default_keeps_most_of_it(ollama):
+    ollama.default = 131072
+    scaffold = _scaffold(4 * 132_000)
+    left, total = map(int, re.search(r"(\d+) of (\d+) characters", scaffold).groups())
+    assert left / total < 0.26
+    assert _contexts(ollama) == [16384, None, None]
+    assert _whole(ollama.requests[-1])
+
+
+def test_small_default_does_not_shorten_more_than_needed(ollama):
+    left = int(re.search(r"(\d+) of \d+ characters", _scaffold(100_000))[1])
+    assert 100_000 - left > 30_000  # 16,384 tokens hold more than the default of 4,096
+    assert _contexts(ollama) == [16384, None, None, None, 16384]
+
+
+@pytest.mark.parametrize(("options", "most"), [({}, 14), ({"num_ctx": 2048}, 9), ({"num_ctx": 1_000_000}, 9)])
+@pytest.mark.parametrize("rate", [0.0001, 4])
+def test_number_of_requests_is_bounded(ollama, options, most, rate):
+    ollama.rate = rate
+    ollama.refuse_all = True
+    with pytest.raises(RuntimeError, match="Increase num_ctx"):
+        _scaffold(20_000_000, **options)
+    assert 1 < len(ollama.requests) <= most
+
+
+@pytest.mark.parametrize("num_predict", [-1, -2])
+def test_unlimited_answer_gets_half_the_context(ollama, num_predict):
+    for num_ctx, limit in ((None, 8192), (4096, 2048)):
+        adapters.ollama(url=adapters.OLLAMA_URL, num_predict=num_predict, num_ctx=num_ctx)("A chat.")
+        assert ollama.requests[-1]["options"]["num_predict"] == limit
 
 
 def test_memory_error_names_the_way_out(ollama):

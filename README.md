@@ -289,8 +289,8 @@ Ollama's default context can be 4,096 tokens. Up to version 0.2.7, a longer chat
 lost its oldest messages, and only the server log said so. Now LangState asks for
 a context that holds the chat and the answer, up to 16,384 tokens, and then tries
 your server's own default. If the chat still does not fit, its middle is left out
-and the scaffold says how much. Rules and facts that stood only there are missing
-from the summary. Check the ones that matter with `validate`.
+and the scaffold says how much. Rules and facts found only in the omitted text may
+be missing. Check the ones that matter with `validate`.
 
 **This takes longer and needs more memory.** We ran three made-up chats with a rule
 in the first message, twice per version, with `qwen3:4b` on a busy Mac (M4 Max,
@@ -313,22 +313,33 @@ a rule it has read.
 | 16,384 | 5.1 GB |
 | 32,768 | 7.5 GB |
 
+- **Short chats too:** they now ask for at least 12,288 tokens, because the
+  answer may need 8,000. With `qwen3:4b` that takes between 3.9 and 5.1 GB, where a
+  server default of 4,096 took 3.2 GB.
+- **Several requests:** if a chat does not fit, or the context fills up during the
+  answer, LangState asks again. One `compress` call sends at most 14 requests for a
+  summary, or 9 with `num_ctx`. The default socket timeout is 10 minutes per
+  request. Retries can make compression take longer.
 - **More memory:** `compress(messages, num_ctx=32768)` reads longer chats.
 - **Little memory:** if the context does not fit in graphics memory, Ollama moves
   part of the model to the processor. We simulated a Mac with about 3.6 GB for
   graphics. The support chat ran at 6 to 8 tokens per second and was not finished
-  after 9 minutes. LangState stops after 10 minutes with an error. Pass a smaller
-  size such as `num_ctx=8192`, which leaves out more of a long chat. 4,096 was too
-  small for `qwen3:4b`, which thinks before it answers.
+  after 9 minutes. A smaller size such as `num_ctx=8192` needs less memory, but
+  3.9 GB is still more than that Mac had, and we did not test it there. It also
+  leaves out more of a long chat. 4,096 was too small for `qwen3:4b`, which thinks
+  before it answers.
 - **Your own setting:** this request overrides a context size set in your Ollama
   server or Modelfile. Pass the same number as `num_ctx` to keep it.
 - **The old behavior** is only in version 0.2.7. It drops messages silently.
 
-The answer gets up to half of the context, and at most 8,000 tokens by default. A
-summary cut off there says so.
+The answer gets at most 8,000 tokens by default. With an explicit `num_ctx`, it
+gets at most half of that size. The adapter replaces `num_predict=-1` and `-2`
+with a positive cap: 8,192 tokens with automatic context. A summary cut off at the
+limit says so.
 
-Ollama before 0.12.6 cannot refuse a prompt that is too long. If a chat may have
-been cut there, the scaffold says so. We tested this only with a stub server.
+Ollama before 0.12.6 cannot refuse a prompt that is too long. LangState asks for
+the version once per compression. If it is older or unknown, the scaffold says
+that the oldest messages may be missing. We tested this only with a stub server.
 
 ## Boundaries and current evidence
 

@@ -6,13 +6,20 @@ Two behaviors change:
 
 - **More context from Ollama by default.** A chat that did not fit in Ollama's context silently lost
   its oldest messages. That context can be 4,096 tokens. The built-in Ollama summarizer now asks for
-  enough for the chat and the answer, up to 16,384 tokens, then tries the server's default. Reading
-  the whole chat takes longer and needs more memory: 5.1 GB instead of 3.2 GB with `qwen3:4b`. On a
-  Mac with little memory it can reach the 10-minute limit and raise an error.
+  enough for the chat and the answer, up to 16,384 tokens, then tries the server's default.
+  **Compressing can take several times as long:** in one run per version, the same chat took 177 s
+  instead of 36 s on our Mac. It also needs more memory: up to 5.1 GB instead of 3.2 GB with
+  `qwen3:4b`. Short chats are affected too: they now ask for at least 12,288 tokens, because the
+  answer may need 8,000. That takes between 3.9 and 5.1 GB.
+  On a Mac with little memory, a request can run into the timeout and raise an error. The default
+  socket timeout is 10 minutes per request. Retries can make compression take longer: one call sends
+  at most 14 requests for a summary, or 9 with `num_ctx`.
   **What to change:** nothing, if you have the memory. Otherwise pass a smaller size, such as
   `compress(messages, num_ctx=8192)`. This request also overrides a context size set in your Ollama
   server or Modelfile, so pass the same number as `num_ctx` to keep it. The old behavior, which
   drops messages silently, remains only in 0.2.7.
+  **Changed answer limits:** the adapter replaces `num_predict=-1` and `-2` with a positive cap
+  (8,192 tokens with automatic context). With explicit `num_ctx`, the cap is at most half that size.
 - **`Receipt.ok` is `False` when there were no facts to check**, and so is the receipt itself in an
   `if` or `assert`. It was `True` before, although nothing had been checked. This affects `validate`
   without `facts=[...]` on chats without names or numbers, and with an empty list.
@@ -24,8 +31,8 @@ Also:
 - If a chat still does not fit, its middle is left out and the scaffold says how much. A summary cut
   off at the answer limit says so too.
 - Add `num_ctx` to `compress` and `adapters.ollama`.
-- Ollama before 0.12.6 cannot refuse a prompt that is too long. The scaffold then warns that messages
-  may be missing. This was tested only with a stub server.
+- Ollama before 0.12.6 cannot refuse a prompt that is too long. If the version is older or unknown,
+  the scaffold says that the oldest messages may be missing. This was tested only with a stub server.
 - OpenAI, Anthropic and your own summarizers get the same request as before. Tool calls still do not
   reach the summary.
 
