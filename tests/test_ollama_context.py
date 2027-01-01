@@ -183,14 +183,14 @@ def test_own_size_leaves_half_for_the_chat(ollama):
     assert ollama.requests[0]["options"]["num_predict"] == 2048
 
 
-@pytest.mark.parametrize("version", ["0.12.5", "0.9.0", "dev", "not HTTP", None])
+@pytest.mark.parametrize("version", ["0.12.5", "0.9.0", "dev", "0.40.25 garbage", "0.40.25\n", "0.40", 1, "not HTTP", None])
 @pytest.mark.parametrize("size", [100, 6000, 50_000])
 def test_old_or_unknown_server_gets_a_warning(ollama, version, size):
     ollama.version = version
     assert "cannot confirm that Ollama read the whole chat" in _scaffold(size)
 
 
-@pytest.mark.parametrize("version", ["0.12.6", "0.12.6-rc1", "0.40.25", "1.0.0"])
+@pytest.mark.parametrize("version", ["0.12.6", "0.12.6-rc0", "0.40.25-rc12", "1.0.0"])
 def test_new_server_gets_no_warning(ollama, version):
     ollama.version = version
     assert "cannot confirm" not in _scaffold(20_000)
@@ -213,6 +213,22 @@ def test_chat_slightly_over_a_large_default_keeps_most_of_it(ollama):
     assert left / total < 0.26
     assert _contexts(ollama) == [16384, None, None]
     assert _whole(ollama.requests[-1])
+
+
+def test_same_length_is_tried_at_the_larger_default_first(ollama):
+    ollama.default = 20480
+    ollama.rate = 1.75
+    summary = adapters.ollama(url=adapters.OLLAMA_URL, num_predict=1000)("x" * 42_000)
+    assert "10500 of 42000 characters" in summary  # 31,500 kept, not 15,750
+    assert _contexts(ollama) == [16384, None, None]
+
+
+def test_error_is_true_when_only_the_answer_does_not_fit(ollama):
+    ollama.rate = 0.4
+    ollama.words = 600
+    with pytest.raises(RuntimeError, match="prompt and the answer together do not fit.*Increase num_ctx"):
+        adapters.ollama(url=adapters.OLLAMA_URL, num_ctx=1024)("x" * 200)
+    assert len(ollama.requests) == 1
 
 
 def test_small_default_does_not_shorten_more_than_needed(ollama):

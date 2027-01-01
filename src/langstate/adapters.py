@@ -134,7 +134,9 @@ def ollama(
         try:
             address = url.rpartition("/api/")[0] + "/api/version"
             with urllib.request.urlopen(address, timeout=10) as resp:
-                version = re.match(r"(\d+)\.(\d+)\.(\d+)", json.loads(resp.read())["version"])
+                version = json.loads(resp.read())["version"]
+            # Releases look like 0.12.6 or 0.12.6-rc1. Anything else is unknown.
+            version = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-rc[0-9]+)?", version)
             refuses.append(tuple(map(int, version.groups())) >= (0, 12, 6))
         except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
             refuses.append(False)  # unknown, so do not promise anything
@@ -150,7 +152,7 @@ def ollama(
             return known
         # The server's default may be larger. If so, more of the chat fits there.
         default = [(None, len(chat) * part // 8) for part in (6, 4, 2, 1)]
-        return [(context, keep) for context, keep in default if keep > first] + known
+        return [(context, keep) for context, keep in default if keep >= first] + known
 
     def _call(prompt: str) -> str:
         # Steps of 4,096 save Ollama from loading the model again for each chat.
@@ -178,7 +180,9 @@ def ollama(
                     "from its middle, were left out before this summary. Rules and facts found only "
                     f"in the omitted text may be missing.]\n{content}"
                 )
-        raise RuntimeError(f"The prompt does not fit in Ollama's context at {url}. Increase num_ctx.")
+        raise RuntimeError(
+            f"The prompt and the answer together do not fit in Ollama's context at {url}. Increase num_ctx."
+        )
 
     return _call
 

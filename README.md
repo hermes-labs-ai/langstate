@@ -306,6 +306,9 @@ The rule was missing from the summary in all six runs of 0.2.7 and present in al
 six runs of 0.3.0. That is no promise for your chats: a model can still leave out
 a rule it has read.
 
+It can take several times as long. In one run per version, the same
+16,815-character chat took 36 s with 0.2.7 and 177 s with 0.3.0.
+
 | `num_ctx` | Memory for `qwen3:4b` |
 |---|---|
 | 4,096 | 3.2 GB |
@@ -337,9 +340,10 @@ gets at most half of that size. The adapter replaces `num_predict=-1` and `-2`
 with a positive cap: 8,192 tokens with automatic context. A summary cut off at the
 limit says so.
 
-Ollama before 0.12.6 cannot refuse a prompt that is too long. LangState asks for
-the version once per compression. If it is older or unknown, the scaffold says
-that the oldest messages may be missing. We tested this only with a stub server.
+Ollama before 0.12.6 cannot refuse a prompt that is too long. LangState
+normally asks for the version once per adapter, after its first successful
+summary. If it is older or unknown, the scaffold says that the oldest messages
+may be missing. We tested this only with a stub server.
 
 ## Boundaries and current evidence
 
