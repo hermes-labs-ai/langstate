@@ -14,7 +14,7 @@ import os
 
 import pytest
 
-from langstate.adapters import REGISTRY, AdapterUnavailable, build, openai, probe
+from langstate.adapters import REGISTRY, AdapterUnavailable, anthropic, build, openai, probe
 from langstate.compress import _count_messages_tokens, compress
 
 
@@ -129,6 +129,88 @@ def test_build_anthropic_without_key_raises_adapter_unavailable():
     finally:
         if saved is not None:
             os.environ["ANTHROPIC_API_KEY"] = saved
+
+
+def test_build_anthropic_sends_messages_request_and_joins_text_blocks(monkeypatch):
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return io.BytesIO(
+            json.dumps(
+                {
+                    "content": [
+                        {"type": "thinking", "thinking": "ignored"},
+                        {"type": "text", "text": "  first part "},
+                        {"type": "tool_use", "name": "noop"},
+                        {"type": "text", "text": "second part  "},
+                    ]
+                }
+            ).encode()
+        )
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
+    monkeypatch.setattr("langstate.adapters.urllib.request.urlopen", fake_urlopen)
+
+    assert build("anthropic")("Summarize this") == "first part second part"
+
+    (request, timeout), = requests
+    assert request.full_url == "https://api.anthropic.com/v1/messages"
+    assert request.get_method() == "POST"
+    assert request.get_header("X-api-key") == "test-anthropic-key"
+    assert request.get_header("Anthropic-version") == "2023-06-01"
+    assert request.get_header("Content-type") == "application/json"
+    assert timeout == 120
+    assert json.loads(request.data) == {
+        "model": "claude-haiku-4-5-20251001",
+        "max_tokens": 4000,
+        "temperature": 0.2,
+        "system": "Respond directly. Do not think or reason. Just output the summary.",
+        "messages": [{"role": "user", "content": "Summarize this"}],
+    }
+
+
+def test_anthropic_preserves_explicit_overrides(monkeypatch):
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return io.BytesIO(b'{"content":[{"type":"text","text":"  custom summary  "}]}')
+
+    monkeypatch.setattr("langstate.adapters.urllib.request.urlopen", fake_urlopen)
+
+    summarize = anthropic(
+        model="custom-claude",
+        api_key="override-key",
+        url="https://gateway.example/v1/messages",
+        max_tokens=300,
+        temperature=0.6,
+        timeout=9,
+    )
+    assert summarize("Summarize this") == "custom summary"
+
+    (request, timeout), = requests
+    assert request.full_url == "https://gateway.example/v1/messages"
+    assert request.get_header("X-api-key") == "override-key"
+    assert timeout == 9
+    assert json.loads(request.data) == {
+        "model": "custom-claude",
+        "max_tokens": 300,
+        "temperature": 0.6,
+        "system": "Respond directly. Do not think or reason. Just output the summary.",
+        "messages": [{"role": "user", "content": "Summarize this"}],
+    }
+
+
+def test_anthropic_no_text_blocks_raises_runtime_error(monkeypatch):
+    def fake_urlopen(request, timeout):
+        return io.BytesIO(b'{"content":[{"type":"thinking","thinking":"only thinking"}]}')
+
+    monkeypatch.setattr("langstate.adapters.urllib.request.urlopen", fake_urlopen)
+
+    summarize = anthropic(api_key="test-anthropic-key")
+    with pytest.raises(RuntimeError, match="no text blocks"):
+        summarize("Summarize this")
 
 
 def test_compress_accepts_custom_summarizer_without_network():

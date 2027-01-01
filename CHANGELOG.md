@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add offline mocked request/response regression tests for the Anthropic summary adapter in `tests/test_adapters.py`.
 - Package the `langstate-handoff` skill as a Claude Code plugin. The skill now says when to use it
   and reads the texts from files.
 - Maintainers now use the internal reviewer for local Gate checks.
