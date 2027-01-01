@@ -111,6 +111,20 @@ def test_validate_reads_text_parts_and_skips_other_parts():
     assert validate(before, before, facts=["$4,000", "9000"]).dropped == ["9000"]
 
 
+@pytest.mark.parametrize("kind", ["text", "input_text", "output_text"])
+def test_validate_reads_each_text_part_type(kind):
+    messages = [{"role": "user", "content": [{"type": kind, "text": "Budget is $4,000"}]}]
+
+    assert validate(messages, messages, facts=["$4,000"]).ok
+
+
+def test_text_attached_to_an_image_part_is_not_message_text():
+    image = {**IMAGE, "text": "Budget is $4,000"}
+    messages = [{"role": "user", "content": [image]}]
+
+    assert validate(messages, messages, facts=["$4,000"]).dropped == ["$4,000"]
+
+
 @pytest.mark.parametrize(
     "content",
     [[], [IMAGE], [{"type": "text", "text": None}], [{"type": "text"}], [None]],

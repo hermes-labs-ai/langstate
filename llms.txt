@@ -13,7 +13,7 @@ older turns summarized:
 - System and developer messages kept verbatim
 - Last 4 user-initiated turns kept verbatim by default, including tool exchanges
 - Older turns summarized into a `[SCAFFOLD STATE]` system message
-- Output is valid OpenAI chat format, drop-in for any OpenAI-compatible API
+- Output is an OpenAI-format message list. It can contain both `system` and `developer` messages; some APIs advise against sending both
 - `validate(before, after, facts=[...])` reports which selected facts remain
   lexically present
 

@@ -223,8 +223,10 @@ Everything else is replaced by the summary, including a rule written in an
 older `user`, `assistant` or `tool` message. Version 0.2.5 and earlier also
 summarized older `developer` messages.
 
-The scaffold is always a `system` message. If your API does not accept `system`
-and `developer` messages in one request, change its role before sending.
+The scaffold is always a `system` message, so a chat with `developer` messages
+can come back with both roles. Microsoft advises against sending both in one
+request to Azure OpenAI reasoning models. There, or if your API rejects the
+mix, send every `system` message, including the scaffold, as `developer`.
 Keeping a rule in the list does not mean a model will follow it.
 
 You can use the result with an OpenAI-compatible chat client, or keep the

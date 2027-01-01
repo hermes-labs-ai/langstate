@@ -20,6 +20,8 @@ DEFAULT_MODEL = "qwen3:4b"
 PRESERVE_RECENT = 4  # keep last N user-initiated turns verbatim
 # Roles that carry standing instructions. Never summarized.
 _INSTRUCTION_ROLES = ("system", "developer")
+# Content part types whose "text" is message text (Chat Completions and Responses).
+_TEXT_PART_TYPES = ("text", "input_text", "output_text")
 
 Summarizer = Callable[[str], str]
 
@@ -35,7 +37,9 @@ def _message_text(message: dict) -> str:
     if isinstance(content, list):
         return "\n".join(
             part["text"] for part in content
-            if isinstance(part, dict) and isinstance(part.get("text"), str)
+            if isinstance(part, dict)
+            and part.get("type") in _TEXT_PART_TYPES
+            and isinstance(part.get("text"), str)
         )
     return content
 
