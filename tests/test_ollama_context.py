@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from langstate import adapters, compress
+from langstate import adapters, compress, validate
 
 RULE = "Never delete the ledger PELICAN-7431."
 
@@ -265,6 +265,99 @@ def test_empty_answer_names_the_limit_that_cut_it(ollama, options, limit):
     ollama.silent = True
     with pytest.raises(RuntimeError, match=f"empty content. Increase {limit}"):
         _scaffold(100, **options)
+
+
+@pytest.mark.parametrize(("options", "limit"), [
+    ({"num_predict": -1}, "num_ctx"),
+    ({"num_predict": -2}, "num_ctx"),
+    ({"num_predict": -1, "num_ctx": 4096}, "num_ctx"),
+    ({"num_predict": -2, "num_ctx": 4096}, "num_ctx"),
+    ({"num_predict": 2048, "num_ctx": 4096}, "num_ctx"),
+    ({"num_predict": 2047, "num_ctx": 4096}, "num_predict"),
+    ({"num_predict": 20_000}, "num_predict"),
+])
+def test_empty_answer_names_the_setting_that_helps(ollama, options, limit):
+    ollama.silent = True
+    with pytest.raises(RuntimeError, match=f"empty content. Increase {limit}"):
+        adapters.ollama(url=adapters.OLLAMA_URL, **options)("A chat.")
+    before = ollama.requests[-1]["options"]["num_predict"]
+    if options.get("num_predict") == 2048:
+        return  # both settings are at the limit, and num_ctx has to grow first
+    with pytest.raises(RuntimeError):
+        adapters.ollama(url=adapters.OLLAMA_URL, **options | {limit: 50_000})("A chat.")
+    assert ollama.requests[-1]["options"]["num_predict"] > before  # following the advice helps
+
+
+NOTE_FACTS = [
+    ("cut off", "4096"),
+    ("cut off", "incomplete"),
+    ("unconfirmed", "0.12.6"),
+    ("unconfirmed", "Ollama"),
+    ("unconfirmed", "LangState"),
+    ("left out", "{left}"),
+    ("left out", "{total}"),
+    ("left out", "Rules"),
+]
+
+
+def _noted(stub, note):
+    """A scaffold from the built-in summarizer that starts with this note."""
+    if note == "cut off":
+        stub.words = 5000
+        return _scaffold(100, num_ctx=8192)
+    if note == "unconfirmed":
+        stub.version = None
+        return _scaffold(100)
+    return _scaffold(100_000)
+
+
+@pytest.mark.parametrize(("note", "fact"), NOTE_FACTS)
+def test_fact_only_in_a_note_is_dropped(ollama, note, fact):
+    scaffold = _noted(ollama, note)
+    if "{" in fact:
+        left, total = re.search(r"(\d+) of (\d+) characters", scaffold).groups()
+        fact = fact.format(left=left, total=total)
+    assert fact in scaffold
+    chat = [{"role": "user", "content": f"remember {fact}."}]
+    after = [{"role": "system", "content": scaffold}]
+    assert validate(chat, after, facts=[fact]).dropped == [fact]
+    found = validate(chat, after)
+    if fact in found.facts_checked:
+        assert fact in found.dropped
+    else:
+        assert fact in ("incomplete", "0.12.6", "LangState")  # not found automatically
+    kept = [{"role": "system", "content": f"{scaffold}\n- {fact} matters"}]
+    assert validate(chat, kept, facts=[fact]).ok
+
+
+def test_gap_marker_repeated_by_the_model_is_not_a_fact():
+    after = [{"role": "system", "content": "- state\n[... 8000 characters left out here ...]\n- more"}]
+    assert validate([], after, facts=["8000"]).dropped == ["8000"]
+    assert validate([], after, facts=["state", "more"]).ok
+
+
+@pytest.mark.parametrize("text", [
+    "[Port 8000 is used by Ollama]",
+    "[This summary was cut off after 8000 tokens",
+    "[This summary was cut off after about 8000 tokens and is incomplete]",
+    "[The chat was too long for the model: port 8000, Ollama]",
+])
+def test_own_text_in_brackets_is_still_read(text):
+    assert validate([], [{"role": "user", "content": text}], facts=["8000"]).ok
+
+
+def test_text_around_a_note_is_not_joined():
+    note = adapters._CUT_OFF_NOTE % 8000
+    after = [{"role": "system", "content": f"Acme\n{note}\nCorp"}]
+    assert validate([], after, facts=["Acme Corp", "Acme", "Corp"]).dropped == ["Acme Corp"]
+
+
+def test_unchanged_chat_with_an_earlier_note_is_ok(ollama):
+    ollama.version = None
+    chat = [{"role": "system", "content": _scaffold(100)}, {"role": "user", "content": "Ask Dana."}]
+    receipt = validate(chat, chat)
+    assert receipt.ok
+    assert "Ollama" not in receipt.facts_checked
 
 
 def test_summary_cut_off_at_the_answer_limit_says_so(ollama):

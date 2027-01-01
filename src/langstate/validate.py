@@ -32,6 +32,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from langstate.adapters import _NOTES
 from langstate.compress import _count_messages_tokens, _message_text
 
 _WS = re.compile(r"\s+")
@@ -269,17 +270,22 @@ def validate(
         at word boundaries in the normalized ``after`` text or one tool call field —
         a lexical, conservative check that under-counts rather than over-claims
         (``42`` does not survive inside ``142``, nor ``API`` inside ``rapid``).
+        Notes that LangState itself puts before a summary, such as how much of the
+        chat was left out, are not searched.
     """
     before_fields, unread_before = _fields(before)
     after_fields, unread_after = _fields(after)
     if facts is None:
         found: dict[str, str] = {}
         for field in before_fields:
-            for fact in extract_facts(field):
-                found.setdefault(_norm(fact), fact)
+            # A chat compressed before can hold these notes. They are not facts from it.
+            for part in _NOTES.split(field):
+                for fact in extract_facts(part):
+                    found.setdefault(_norm(fact), fact)
         facts = list(found.values())
 
-    texts = dict.fromkeys(map(_norm, after_fields))
+    # What LangState says about a summary is not what the summary kept.
+    texts = dict.fromkeys(_norm(part) for field in after_fields for part in _NOTES.split(field))
     # NUL is not part of a word. So a fact without NUL is in this text, at word
     # boundaries, exactly if it is in one of the fields.
     joined = "\0".join(texts)

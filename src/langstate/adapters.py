@@ -44,6 +44,21 @@ DEFAULT_LOCAL_MODEL = "qwen3:4b"  # small, fast, zero-cost; the library-wide def
 _LARGEST_CONTEXT = 16384
 _CHAT_START = "CONVERSATION TO COMPRESS:\n"  # the instruction before it is never cut
 _TEMPLATE_TOKENS = 256  # room for the system message and the chat template
+# Notes that LangState writes itself. validate does not look for facts in them.
+_CUT_OFF_NOTE = "[This summary was cut off after %d tokens and is incomplete]"
+_UNCONFIRMED_NOTE = (
+    "[LangState cannot confirm that Ollama read the whole chat, because its version is "
+    "unknown or older than 0.12.6. The oldest messages may be missing.]"
+)
+_LEFT_OUT_NOTE = (
+    "[The chat was too long for the model: %d of %d characters, all from its middle, were left "
+    "out before this summary. Rules and facts found only in the omitted text may be missing.]"
+)
+_GAP_NOTE = "[... %d characters left out here ...]"  # in the prompt, but a model can repeat it
+_NOTES = re.compile("|".join(
+    re.escape(note).replace("%d", "[0-9]+")
+    for note in (_CUT_OFF_NOTE, _UNCONFIRMED_NOTE, _LEFT_OUT_NOTE, _GAP_NOTE)
+))
 
 
 def ollama(
@@ -111,16 +126,15 @@ def ollama(
             return None  # the context was full before the answer was complete
         content = (result.get("message") or {}).get("content", "").strip()
         if not content:
-            limit = "num_ctx" if answer < num_predict else "num_predict"
+            # Half of a given num_ctx is the most an answer gets, whatever num_predict says.
+            half = num_predict <= 0 or (num_ctx and num_predict >= num_ctx // 2)
+            limit = "num_ctx" if half else "num_predict"
             raise RuntimeError(f"Ollama returned empty content. Increase {limit}.")
         if result.get("done_reason") == "length":
-            content = f"[This summary was cut off after {answer} tokens and is incomplete]\n{content}"
+            content = f"{_CUT_OFF_NOTE % answer}\n{content}"
         # An older server can also use less context than requested, so size proves nothing.
         if not _refuses():
-            content = (
-                "[LangState cannot confirm that Ollama read the whole chat, because its version is "
-                f"unknown or older than 0.12.6. The oldest messages may be missing.]\n{content}"
-            )
+            content = f"{_UNCONFIRMED_NOTE}\n{content}"
         return content
 
     def _most_tokens(prompt: str) -> int:
@@ -170,16 +184,11 @@ def ollama(
             left = len(chat) - keep
             head = keep // 2
             content = _ask(
-                f"{before}{start}{chat[:head]}\n[... {left} characters left out here ...]\n"
-                f"{chat[head + left:]}",
+                f"{before}{start}{chat[:head]}\n{_GAP_NOTE % left}\n{chat[head + left:]}",
                 context,
             )
             if content is not None:
-                return (
-                    f"[The chat was too long for the model: {left} of {len(chat)} characters, all "
-                    "from its middle, were left out before this summary. Rules and facts found only "
-                    f"in the omitted text may be missing.]\n{content}"
-                )
+                return f"{_LEFT_OUT_NOTE % (left, len(chat))}\n{content}"
         raise RuntimeError(
             f"The prompt and the answer together do not fit in Ollama's context at {url}. Increase num_ctx."
         )
