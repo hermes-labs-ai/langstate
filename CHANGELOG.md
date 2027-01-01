@@ -1,18 +1,33 @@
 # Changelog
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2027-01-01
 
-- **Upgrade note:** `Receipt.ok` is now `False` when there were no facts to check, and so is the
-  receipt itself in an `if` or `assert`. It was `True` before, although nothing had been checked.
-  This affects you if you call `validate` without `facts=[...]` on chats without names or numbers,
-  or with an empty list. To accept an empty check, test `not receipt.dropped`. `survival_rate`
-  is still `1.0` then.
-- Fix: a chat that did not fit in Ollama's context silently lost its oldest messages. The default
-  context can be 4,096 tokens. The built-in Ollama summarizer now asks for enough context for the
-  chat and the answer, up to 16,384 tokens, then tries the server's default. **This can use more
-  memory:** 5.1 GB instead of 3.2 GB with `qwen3:4b`. If the chat still does not fit, its middle is
-  left out and the scaffold says how much.
-- Add `num_ctx` to `compress` and `adapters.ollama` for a larger or smaller context.
+Two behaviors change:
+
+- **More context from Ollama by default.** A chat that did not fit in Ollama's context silently lost
+  its oldest messages. That context can be 4,096 tokens. The built-in Ollama summarizer now asks for
+  enough for the chat and the answer, up to 16,384 tokens, then tries the server's default. Reading
+  the whole chat takes longer and needs more memory: 5.1 GB instead of 3.2 GB with `qwen3:4b`. On a
+  Mac with little memory it can reach the 10-minute limit and raise an error.
+  **What to change:** nothing, if you have the memory. Otherwise pass a smaller size, such as
+  `compress(messages, num_ctx=8192)`. This request also overrides a context size set in your Ollama
+  server or Modelfile, so pass the same number as `num_ctx` to keep it. The old behavior, which
+  drops messages silently, remains only in 0.2.7.
+- **`Receipt.ok` is `False` when there were no facts to check**, and so is the receipt itself in an
+  `if` or `assert`. It was `True` before, although nothing had been checked. This affects `validate`
+  without `facts=[...]` on chats without names or numbers, and with an empty list.
+  **What to change:** to accept an empty check, test `not receipt.dropped`. `survival_rate` is still
+  `1.0` then.
+
+Also:
+
+- If a chat still does not fit, its middle is left out and the scaffold says how much. A summary cut
+  off at the answer limit says so too.
+- Add `num_ctx` to `compress` and `adapters.ollama`.
+- Ollama before 0.12.6 cannot refuse a prompt that is too long. The scaffold then warns that messages
+  may be missing. This was tested only with a stub server.
+- OpenAI, Anthropic and your own summarizers get the same request as before. Tool calls still do not
+  reach the summary.
 
 ## [0.2.7] - 2027-01-01
 

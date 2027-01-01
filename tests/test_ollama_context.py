@@ -1,6 +1,7 @@
 """The built-in Ollama request never lets a chat be shortened silently."""
 
 import http.server
+import io
 import json
 import re
 import threading
@@ -132,6 +133,38 @@ def test_what_does_not_fit_is_left_out_visibly(ollama, options, rate):
     assert _whole(last)
     assert last["options"]["num_ctx"] == options.get("num_ctx", 16384)
     assert scaffold.endswith("- state")
+
+
+@pytest.mark.parametrize("name", ["openai", "anthropic"])
+def test_other_providers_get_the_same_request_as_before(monkeypatch, name):
+    sent = []
+
+    def fake_urlopen(request, timeout):
+        sent.append((request.full_url, json.loads(request.data), timeout))
+        reply = {"choices": [{"message": {"content": "s"}}], "content": [{"type": "text", "text": "s"}]}
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setenv(f"{name.upper()}_API_KEY", "test-key")
+    monkeypatch.setattr(adapters.urllib.request, "urlopen", fake_urlopen)
+    chat = [{"role": "user", "content": RULE + "x" * 200_000}]
+    for options in ({}, {"num_ctx": 2048}):
+        compress(chat, preserve_recent=0, min_turns_to_compress=1, summarizer=adapters.build(name), **options)
+    (url, body, _), second = sent
+    assert second == sent[0]
+    assert name in url
+    assert body["messages"][-1]["content"].endswith("x" * 200_000)
+    assert not {"options", "num_ctx", "truncate", "shift"} & body.keys()
+
+
+def test_own_summarizer_gets_the_whole_chat_and_no_ollama_request(ollama):
+    prompts = []
+    chat = [{"role": "user", "content": RULE + "x" * 200_000}]
+    result = compress(
+        chat, preserve_recent=0, min_turns_to_compress=1, summarizer=lambda p: prompts.append(p) or "own"
+    )
+    assert prompts[0].endswith("x" * 200_000)
+    assert result[0]["content"].endswith("messages]\nown")
+    assert not ollama.requests
 
 
 def test_own_size_is_used_as_given(ollama):

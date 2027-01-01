@@ -117,9 +117,8 @@ listed as dropped, even if that call was kept unchanged. `ok` can be true while
 `unread` is above 0. `as_dict()` has the key `unread` only then, which matters
 if you write receipts to fixed columns.
 
-Tool calls do not reach the summary yet: a path that appears only in an older
-call is lost, and `validate` reports it if you ask for it. Sending tool calls to
-the summarizer is planned for a later version.
+Tool calls do not reach the summary in version 0.3.0 either: a path that appears
+only in an older call is lost, and `validate` reports it if you ask for it.
 
 LangState has no runtime dependencies beyond the standard library. To try
 the default summarizer, prepare a local [Ollama](https://ollama.com/) model once:
@@ -293,25 +292,43 @@ your server's own default. If the chat still does not fit, its middle is left ou
 and the scaffold says how much. Rules and facts that stood only there are missing
 from the summary. Check the ones that matter with `validate`.
 
-With more memory, pass `num_ctx` to read longer chats, for example
-`compress(messages, num_ctx=32768)`. The answer gets up to half of the context,
-and at most 8,000 tokens. A summary cut off there says so. Measured once with `qwen3:4b` on a Mac with 48 GB:
+**This takes longer and needs more memory.** We ran three made-up chats with a rule
+in the first message, twice per version, with `qwen3:4b` on a busy Mac (M4 Max,
+48 GB) and a server default of 4,096 tokens:
 
-| `num_ctx` | Memory for the model |
+| Chat | 0.2.7 read | Time | 0.3.0 read | Time |
+|---|---|---|---|---|
+| Customer support | 2,050 tokens | 40 and 73 s | all 5,068 | 110 and 114 s |
+| Coding with lint output | 2,050 tokens | 18 and 134 s | all 6,057 | 126 and 107 s |
+| Chinese project chat | 2,050 tokens | 26 and 41 s | all 4,846 | 49 and 162 s |
+
+The rule was missing from the summary in all six runs of 0.2.7 and present in all
+six runs of 0.3.0. That is no promise for your chats: a model can still leave out
+a rule it has read.
+
+| `num_ctx` | Memory for `qwen3:4b` |
 |---|---|
 | 4,096 | 3.2 GB |
 | 8,192 | 3.9 GB |
 | 16,384 | 5.1 GB |
 | 32,768 | 7.5 GB |
 
-If the larger context does not fit in graphics memory, Ollama moves part of the
-model to the processor and gets much slower. The error after 10 minutes, or when
-loading fails, names the way out: a smaller `num_ctx`, which leaves out more of a
-long chat. `qwen3:4b` thinks before it answers, so 8,192 worked in our test and
-4,096 was too small: LangState then raises an error instead of a summary.
+- **More memory:** `compress(messages, num_ctx=32768)` reads longer chats.
+- **Little memory:** if the context does not fit in graphics memory, Ollama moves
+  part of the model to the processor. We simulated a Mac with about 3.6 GB for
+  graphics. The support chat ran at 6 to 8 tokens per second and was not finished
+  after 9 minutes. LangState stops after 10 minutes with an error. Pass a smaller
+  size such as `num_ctx=8192`, which leaves out more of a long chat. 4,096 was too
+  small for `qwen3:4b`, which thinks before it answers.
+- **Your own setting:** this request overrides a context size set in your Ollama
+  server or Modelfile. Pass the same number as `num_ctx` to keep it.
+- **The old behavior** is only in version 0.2.7. It drops messages silently.
+
+The answer gets up to half of the context, and at most 8,000 tokens by default. A
+summary cut off there says so.
 
 Ollama before 0.12.6 cannot refuse a prompt that is too long. If a chat may have
-been cut there, the scaffold says so.
+been cut there, the scaffold says so. We tested this only with a stub server.
 
 ## Boundaries and current evidence
 
