@@ -23,11 +23,11 @@ before counting contractor hours twice.
 ## Try it in two minutes
 
 Use a Python 3.10+ virtual environment. This experimental library's offline
-demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.2.7/src/langstate/cli.py#L12-L59)
+demo uses a [fixed summary](https://github.com/hermes-labs-ai/langstate/blob/v0.3.0/src/langstate/cli.py#L12-L59)
 and needs no model or API key.
 
 ```bash
-pip install langstate==0.2.7
+pip install langstate==0.3.0
 langstate --version
 langstate demo
 ```
@@ -283,6 +283,35 @@ compressed = compress(messages)
 `langstate.adapters.probe(name)` checks a configured adapter by sending
 a short test prompt.
 
+### Long chats with Ollama
+
+Ollama's default context can be 4,096 tokens. Up to version 0.2.7, a longer chat
+lost its oldest messages, and only the server log said so. Now LangState asks for
+a context that holds the chat and the answer, up to 16,384 tokens, and then tries
+your server's own default. If the chat still does not fit, its middle is left out
+and the scaffold says how much. Rules and facts that stood only there are missing
+from the summary. Check the ones that matter with `validate`.
+
+With more memory, pass `num_ctx` to read longer chats, for example
+`compress(messages, num_ctx=32768)`. The answer gets up to half of the context,
+and at most 8,000 tokens. Measured once with `qwen3:4b` on a Mac with 48 GB:
+
+| `num_ctx` | Memory for the model |
+|---|---|
+| 4,096 | 3.2 GB |
+| 8,192 | 3.9 GB |
+| 16,384 | 5.1 GB |
+| 32,768 | 7.5 GB |
+
+If the larger context does not fit in graphics memory, Ollama moves part of the
+model to the processor and gets much slower. The error after 10 minutes, or when
+loading fails, names the way out: a smaller `num_ctx`, which leaves out more of a
+long chat. `qwen3:4b` thinks before it answers, so 8,192 worked in our test and
+4,096 was too small: LangState then raises an error instead of a summary.
+
+Ollama before 0.12.6 cannot refuse a prompt that is too long. If a chat may have
+been cut there, the scaffold says so.
+
 ## Boundaries and current evidence
 
 - This experimental library is a prototype. Avoid using it as production
@@ -310,6 +339,7 @@ compress(
     min_turns_to_compress=6,
     model="qwen3:4b",
     summarizer=None,
+    num_ctx=None,  # built-in Ollama only
 )
 
 validate(before, after, facts=None)

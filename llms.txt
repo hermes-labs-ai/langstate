@@ -37,7 +37,7 @@ language scaffold in their context.
 ## Try it
 
 ```
-python -m pip install langstate==0.2.7
+python -m pip install langstate==0.3.0
 langstate demo
 ```
 
@@ -86,6 +86,7 @@ compress(
     preserve_recent=4,         # user-initiated turns to keep (non-negative int)
     min_turns_to_compress=6,    # skip below this many user-initiated turns
     summarizer=None,           # defaults to local Ollama qwen3:4b
+    num_ctx=None,              # context size for that Ollama model
 )
 ```
 

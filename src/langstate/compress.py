@@ -64,8 +64,7 @@ def _build_compression_prompt(text: str) -> str:
         "- Verbose explanations when a short statement captures the same info\n\n"
         "Output a compressed state summary in natural language. Use bullet points for "
         "distinct facts. Be terse. Do not claim that the summary is complete or lossless.\n\n"
-        "CONVERSATION TO COMPRESS:\n"
-        f"{text}"
+        f"{_adapters._CHAT_START}{text}"
     )
 
 
@@ -76,6 +75,7 @@ def compress(
     ollama_url: str = OLLAMA_URL,
     min_turns_to_compress: int = 6,
     summarizer: Summarizer | None = None,
+    num_ctx: int | None = None,
 ) -> list[dict]:
     """Summarize older messages, keeping instructions and recent turns verbatim.
 
@@ -91,6 +91,10 @@ def compress(
             user-initiated turns are present.
         summarizer: Optional ``summarize(prompt) -> str`` callable. If None, falls back
             to a local Ollama adapter (qwen3:4b) for back-compat with the MVP.
+        num_ctx: Context size in tokens for that Ollama adapter. By default it follows
+            the length of the chat, up to 16,384. Larger sizes read longer chats and
+            need more memory. If a chat still does not fit, its middle is left out and
+            the scaffold says so. Not used with a ``summarizer`` you pass.
 
     Returns:
         Compressed messages list in the same OpenAI format.
@@ -148,7 +152,7 @@ def compress(
 
     # Compress via the chosen summarizer (default: local Ollama, MVP back-compat)
     if summarizer is None:
-        summarizer = _adapters.ollama(model=model, url=ollama_url)
+        summarizer = _adapters.ollama(model=model, url=ollama_url, num_ctx=num_ctx)
     summary = summarizer(_build_compression_prompt(history_text))
 
     # Refuse to replace history with nothing: an empty scaffold would silently

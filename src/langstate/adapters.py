@@ -20,6 +20,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -38,6 +39,11 @@ class AdapterUnavailable(RuntimeError):
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 DEFAULT_LOCAL_MODEL = "qwen3:4b"  # small, fast, zero-cost; the library-wide default
+# Most context requested unasked. For qwen3:4b it took 5.1 GB of memory, against
+# 3.2 GB at 4,096 tokens and 7.5 GB at 32,768.
+_LARGEST_CONTEXT = 16384
+_CHAT_START = "CONVERSATION TO COMPRESS:\n"  # the instruction before it is never cut
+_TEMPLATE_TOKENS = 256  # room for the system message and the chat template
 
 
 def ollama(
@@ -46,10 +52,26 @@ def ollama(
     num_predict: int = 8000,
     temperature: float = 0.2,
     timeout: int = 600,
+    num_ctx: int | None = None,
 ) -> Summarizer:
-    """Build a summarizer that calls a local Ollama model."""
+    """Build a summarizer that calls a local Ollama model.
 
-    def _call(prompt: str) -> str:
+    By default the context is as large as the prompt and the answer can need, up to
+    16,384 tokens, then the server's own default is tried. ``num_ctx`` sets a fixed
+    size instead: larger for longer chats, smaller to save memory. The answer gets
+    at most half of it. What still does not fit is left out of the middle of the
+    prompt, and the summary starts with a note that says so.
+    """
+    if num_ctx is not None and (type(num_ctx) is not int or num_ctx < 1024):
+        raise ValueError(f"num_ctx must be an integer of at least 1024, got {num_ctx!r}")
+    largest = num_ctx or _LARGEST_CONTEXT
+    answer = num_predict if 0 < num_predict < largest // 2 else largest // 2
+
+    def _ask(prompt: str, context: int | None) -> str | None:
+        """The summary, or None if prompt and answer do not fit in the context."""
+        options = {"num_predict": answer, "temperature": temperature}
+        if context:
+            options["num_ctx"] = context
         payload = json.dumps({
             "model": model,
             "messages": [
@@ -57,18 +79,82 @@ def ollama(
                 {"role": "user", "content": prompt},
             ],
             "stream": False,
-            "options": {"num_predict": num_predict, "temperature": temperature},
+            # Without these, Ollama silently drops the start of what does not fit.
+            "truncate": False,
+            "shift": False,
+            "options": options,
         }).encode()
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 result = json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="replace")
+            if "context length" in body:
+                return None
+            hint = " If memory ran out, pass a smaller num_ctx." if e.code >= 500 else ""
+            raise AdapterUnavailable(f"ollama HTTP {e.code} at {url}: {body[:300]}{hint}") from e
         except (urllib.error.URLError, OSError) as e:
+            if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+                raise AdapterUnavailable(
+                    f"ollama at {url} did not finish within {timeout} seconds. If the model does "
+                    "not fit in graphics memory, a smaller num_ctx is faster. Or pass "
+                    "summarizer=adapters.ollama(timeout=...)."
+                ) from e
             raise AdapterUnavailable(f"ollama unreachable at {url}: {e}") from e
+        if result.get("done_reason") == "length" and result.get("eval_count", answer) < answer:
+            return None  # the context was full before the answer was complete
         content = (result.get("message") or {}).get("content", "").strip()
         if not content:
-            raise RuntimeError("Ollama returned empty content. Increase num_predict.")
+            limit = "num_ctx" if answer < num_predict else "num_predict"
+            raise RuntimeError(f"Ollama returned empty content. Increase {limit}.")
+        if (context is None or _most_tokens(prompt) > context) and not _refuses():
+            content = (
+                "[This Ollama version may have dropped the oldest messages without saying so. "
+                f"Version 0.12.6 or later refuses instead]\n{content}"
+            )
         return content
+
+    def _most_tokens(prompt: str) -> int:
+        # A token is never shorter than one UTF-8 byte, so this is always enough.
+        return len(prompt.encode("utf-8", "replace")) + _TEMPLATE_TOKENS + answer
+
+    def _refuses() -> bool:
+        """Whether this Ollama knows "truncate" and "shift" for chats."""
+        try:
+            address = url.rpartition("/api/")[0] + "/api/version"
+            with urllib.request.urlopen(address, timeout=10) as resp:
+                version = re.match(r"(\d+)\.(\d+)\.(\d+)", json.loads(resp.read())["version"])
+            return tuple(map(int, version.groups())) >= (0, 12, 6)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False  # unknown, so do not promise anything
+
+    def _call(prompt: str) -> str:
+        # Steps of 4,096 save Ollama from loading the model again for each chat.
+        content = _ask(prompt, num_ctx or min(-(-_most_tokens(prompt) // 4096) * 4096, largest))
+        if content is None and not num_ctx:
+            content = _ask(prompt, None)
+        before, start, chat = prompt.partition(_CHAT_START)
+        if not start:  # some other prompt
+            before, chat = "", prompt
+        keep = min(len(chat), 8 * (largest - answer))
+        note = ""
+        while content is None:
+            keep //= 2
+            if keep < 200:
+                raise RuntimeError(f"The prompt does not fit in Ollama's context at {url}. Increase num_ctx.")
+            left = len(chat) - keep
+            head = keep // 2
+            note = (
+                f"[The chat was too long for the model: {left} of {len(chat)} characters, all from "
+                "its middle, were left out before this summary. Rules and facts from there are missing]\n"
+            )
+            content = _ask(
+                f"{before}{start}{chat[:head]}\n[... {left} characters left out here ...]\n"
+                f"{chat[head + left:]}",
+                largest,
+            )
+        return note + content
 
     return _call
 

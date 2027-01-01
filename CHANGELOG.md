@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] - Unreleased
+
+- Fix: a chat that did not fit in Ollama's context silently lost its oldest messages. The default
+  context can be 4,096 tokens. The built-in Ollama summarizer now asks for enough context for the
+  chat and the answer, up to 16,384 tokens, then tries the server's default. **This can use more
+  memory:** 5.1 GB instead of 3.2 GB with `qwen3:4b`. If the chat still does not fit, its middle is
+  left out and the scaffold says how much.
+- Add `num_ctx` to `compress` and `adapters.ollama` for a larger or smaller context.
+
 ## [0.2.7] - 2027-01-01
 
 - **Receipts can change:** `validate` without `facts=[...]` now also finds names and numbers in

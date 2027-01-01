@@ -43,7 +43,7 @@ environment from the repository root.
 
 ```sh
 ollama pull qwen2.5:1.5b
-python -m pip install langstate==0.2.7 langfuse==5.3.0 ollama==0.6.5
+python -m pip install langstate==0.3.0 langfuse==5.3.0 ollama==0.6.5
 python examples/langfuse_trace.py
 ```
 
