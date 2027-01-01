@@ -10,15 +10,15 @@
 - **Changed route:** requests to Ollama at the default address no longer go through an HTTP proxy.
   If you need the proxy, pass `ollama_url="http://127.0.0.1:11434/api/chat"`. Arguments are then
   left out by default.
-- Fix: a tool call without text reached the summarizer as `[ASSISTANT]: None`. It now gets the
-  tool name, a number that matches the result, and the arguments or a note that they were left
-  out. The scaffold says so too.
+- Fix: a tool call without text reached the summarizer as `[ASSISTANT]: None`. While there is
+  room in the prompt, it now gets the tool name, a number that matches the result, and the
+  arguments or a note that they were left out.
 - One call sends at most 2,000 characters of arguments, and the calls of one message share 8,000
   evenly. Beyond that the middle is left out and marked.
 - Tool calls never make the whole prompt longer than about 6,000 characters, or than it would be
   without them, because Ollama can drop the start of a long prompt. The newest calls come first.
-  The scaffold says how many calls have details left out. `include_tool_arguments=True` has no
-  such limit.
+  The scaffold says how many calls have details left out. If messages and tool results alone are
+  longer than that, no call is described. `include_tool_arguments=True` has no such limit.
 - Fix: `validate` reads the names and arguments of tool calls. An unchanged chat no longer loses
   a path that only a tool call names. A phrase must lie within one name, key or value, so a
   command stored as a list of words is reported as missing. Without `facts=[...]`, more facts can

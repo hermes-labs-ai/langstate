@@ -299,6 +299,8 @@ Tool calls never make the whole prompt longer than about 6,000 characters, or
 than it would be without them. Non-Latin text and digits count more. Calls are
 described from the newest back: first with arguments, then by name. Calls that no
 longer fit add nothing. The scaffold says how many calls have details left out.
+If messages and tool results alone are longer than that, as in many agent runs,
+no call is described unless you pass `include_tool_arguments=True`.
 
 `include_tool_arguments=True` lifts the limit for the whole prompt. Ollama's default
 context can be 4,096 tokens. From a longer prompt it can drop the start, which holds
