@@ -41,6 +41,7 @@ def _custom(text, name="write"):
         (_custom("rm /srv/a"), "rm /srv/a"),
         (_custom('"alpha\\nbeta"'), '"alpha\\nbeta"'),
         (_custom("a\0b"), "a\0b"),
+        (_call("null"), "null"),
         ({"role": "assistant", "function_call": {"name": "old", "arguments": '{"p":"/o"}'}}, "/o"),
         (
             {"role": "assistant", "tool_calls": [
@@ -77,6 +78,48 @@ def test_fact_in_a_tool_call_is_found_or_reported_missing(message, fact):
 def test_separate_fields_are_not_joined(after):
     for fact in ("never delete", "never\0delete"):
         assert validate([], after, facts=[fact]).dropped == [fact]
+
+
+@pytest.mark.parametrize("wrap", [
+    lambda text: {"role": "user", "content": text},
+    lambda text: _call(json.dumps({"path": text})),
+    lambda text: _call({"path": text}),
+    _custom,
+])
+def test_different_characters_stay_different(wrap):
+    for original, other in (("a\0b", "a\ufffdb"), ("a\ufffdb", "a\0b")):
+        assert validate([wrap(original)], [wrap(original)], facts=[original]).ok
+        assert validate([wrap(original)], [wrap(other)], facts=[original]).dropped == [original]
+
+
+def test_arguments_nested_too_deeply_are_reported_as_not_checked():
+    def nested(depth):
+        return _call("[" * depth + '{"zone":["North","South"]}' + "]" * depth)
+
+    fragment = 'North","South'
+    readable = validate([nested(5)], [nested(5)], facts=["North", fragment])
+    assert (readable.survived, readable.dropped, readable.unread) == (["North"], [fragment], 0)
+    chat = [nested(200_000), _call(json.dumps({"path": PATH}))]
+    receipt = validate(chat, chat, facts=["delete_file", PATH, "North", fragment])
+    assert receipt.survived == ["delete_file", PATH]
+    assert receipt.dropped == ["North", fragment]
+    assert receipt.as_dict()["unread"] == 1
+    assert "NOT CHECKED: arguments of 1 tool call(s)" in receipt.summary()
+    empty = validate(chat[:1], [])
+    assert empty.total == 0
+    assert "NOT CHECKED" in empty.summary()
+
+
+def test_number_too_long_for_python_is_reported_as_not_checked():
+    chat = [_call({"path": PATH, "n": 10**5000})]
+    receipt = validate(chat, chat, facts=["delete_file", PATH])
+    assert (receipt.survived, receipt.dropped, receipt.unread) == (["delete_file"], [PATH], 1)
+
+
+def test_container_that_holds_itself_is_read_once():
+    arguments = {"path": PATH}
+    arguments["again"] = [arguments]
+    assert validate([_call(arguments)], [_call(arguments)], facts=[PATH, "again"]).ok
 
 
 @pytest.mark.parametrize("calls", [None, [], 3, "text", [None], [{}], [{"function": None}], [5]])

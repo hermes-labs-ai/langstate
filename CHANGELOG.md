@@ -8,7 +8,8 @@
   receipt you log. To check only what matters to you, pass `facts=[...]`.
 - `validate` reads the names and arguments of tool calls, so you can check a path or command that
   appears nowhere else. A phrase must lie within one name, key or value. A command stored as a
-  list of words is therefore reported as missing. The size figure still counts message text only.
+  list of words is therefore reported as missing. Arguments that are nested too
+  deeply or hold a number too long for Python are not checked, and the receipt says so. The size figure still counts message text only.
 - With no facts to look for, `Receipt.summary()` says that nothing was checked instead of
   `0/0 facts survived (100%)`. `ok` is still `True` and `survival_rate` still `1.0`, so check
   `total` as well.

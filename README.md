@@ -106,9 +106,11 @@ original when exact history matters.
 
 `validate` also reads the names and arguments of tool calls. There, a phrase
 must lie within one name, key or value, so a command stored as a list of words
-is reported as missing. Tool calls do not reach the summary yet: a path that
-appears only in an older call is lost, and `validate` reports it if you ask for
-it. Sending tool calls to the summarizer is planned for a later version.
+is reported as missing. Arguments that are nested too deeply or hold a number
+too long for Python are not checked, and the receipt says so. Tool calls do not
+reach the summary yet: a path that appears only in an older call is lost, and
+`validate` reports it if you ask for it. Sending tool calls to the summarizer
+is planned for a later version.
 
 LangState has no runtime dependencies beyond the standard library. To try
 the default summarizer, prepare a local [Ollama](https://ollama.com/) model once:
@@ -200,7 +202,8 @@ model against the facts your application actually needs.
 messages after case-and-whitespace normalization. It cannot credit a paraphrase,
 so it is intentionally conservative. Use explicit `facts=[...]` for a focused
 contract; automatic fact extraction is a convenience heuristic. It does not
-look for file paths, so name those yourself.
+look for file paths, so name those yourself. A number is also found inside a
+longer one, such as `42` in `-42.75`.
 
 With no facts to look for, the summary says that nothing was checked. `ok` is
 still true then, so a test should also require `receipt.total > 0`.

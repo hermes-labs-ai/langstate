@@ -57,8 +57,7 @@ _PROPER_STOP = {
 
 
 def _norm(s: str) -> str:
-    # NUL separates fields in validate, so it must not occur inside one.
-    return _WS.sub(" ", s.replace("\0", "\ufffd")).strip().lower()
+    return _WS.sub(" ", s).strip().lower()
 
 
 def _contains_fact(haystack: str, key: str) -> bool:
@@ -80,13 +79,18 @@ def _get(obj: object, name: str) -> object:
 def _values(node: object) -> list[str]:
     """Every key and value of decoded JSON, in order."""
     found = []
+    seen = set()  # a Python container can hold itself
     stack = [node]
     while stack:
         node = stack.pop()
-        if isinstance(node, dict):
-            node = [part for item in node.items() for part in item]
-        if isinstance(node, (list, tuple)):
-            stack += reversed(node)
+        if isinstance(node, (dict, list, tuple)):
+            if id(node) in seen:
+                continue
+            seen.add(id(node))
+            if isinstance(node, dict):
+                stack += [part for item in reversed(node.items()) for part in reversed(item)]
+            else:
+                stack += reversed(node)
         elif node is None or isinstance(node, bool):
             found.append(json.dumps(node))
         else:
@@ -94,38 +98,44 @@ def _values(node: object) -> list[str]:
     return found
 
 
-def _tool_call_fields(message: dict) -> list[str]:
-    """The name and each argument key and value of a message's tool calls."""
-    calls = message.get("tool_calls")
-    bodies = [
-        _get(call, "function") or _get(call, "custom")
-        for call in (calls if isinstance(calls, (list, tuple)) else ())
-    ]
-    bodies.append(message.get("function_call"))  # the older, single-call format
-    fields = []
-    for body in bodies:
-        name, arguments = _get(body, "name"), _get(body, "arguments")
-        if isinstance(arguments, str):
-            try:
-                # Keep repeated keys, and numbers as they were written.
-                arguments = json.loads(
-                    arguments, object_pairs_hook=list, parse_int=str, parse_float=str
-                )
-            except (ValueError, RecursionError):
-                pass  # not JSON: one field of text
-        elif arguments is None:
-            arguments = _get(body, "input")  # custom tools: free text, never decoded
-        if name:
-            fields.append(str(name))
-        if arguments is not None:
-            fields += _values(arguments)
-    return fields
+def _argument_fields(body: object) -> list[str] | None:
+    """Each key and value of one call's arguments. None if too deep or too large to read."""
+    arguments = _get(body, "arguments")
+    if arguments is None:
+        arguments = _get(body, "input")  # custom tools: free text, never decoded
+        return [] if arguments is None else _values(arguments)
+    try:
+        if not isinstance(arguments, str):
+            return _values(arguments)
+        # Keep repeated keys, and numbers as they were written.
+        return _values(
+            json.loads(arguments, object_pairs_hook=list, parse_int=str, parse_float=str)
+        )
+    except ValueError:  # not JSON: one field of text. Or a number too long for str()
+        return [arguments] if isinstance(arguments, str) else None
+    except RecursionError:
+        return None
 
 
-def _fields(messages: list[dict]) -> list[str]:
-    """The text of all messages, then each tool call field on its own."""
-    text = "\n".join(_message_text(m) for m in messages)
-    return [text, *(field for m in messages for field in _tool_call_fields(m))]
+def _fields(messages: list[dict]) -> tuple[list[str], int]:
+    """Texts to search one by one, and the number of calls with unread arguments.
+
+    The text of all messages is the first. Each tool name, key and value follows.
+    """
+    fields = ["\n".join(_message_text(m) for m in messages)]
+    unread = 0
+    for message in messages:
+        calls = message.get("tool_calls")
+        bodies = [
+            _get(call, "function") or _get(call, "custom")
+            for call in (calls if isinstance(calls, (list, tuple)) else ())
+        ]
+        bodies.append(message.get("function_call"))  # the older, single-call format
+        for body in bodies:
+            arguments = _argument_fields(body)
+            unread += arguments is None
+            fields += [str(_get(body, "name") or ""), *(arguments or [])]
+    return fields, unread
 
 
 def extract_facts(text: str) -> list[str]:
@@ -166,6 +176,7 @@ class Receipt:
 
     With no facts to look for, nothing can be dropped: ``ok`` is True and
     ``survival_rate`` is 1.0. Check ``total`` as well before you rely on them.
+    ``unread`` counts tool calls whose arguments are too deep or too large to check.
     """
 
     facts_checked: list[str]
@@ -173,6 +184,7 @@ class Receipt:
     dropped: list[str]
     tokens_before: int = 0
     tokens_after: int = 0
+    unread: int = 0
 
     @property
     def total(self) -> int:
@@ -198,6 +210,8 @@ class Receipt:
     def summary(self) -> str:
         red = round(self.token_reduction * 100)
         size_change = f"{red}% smaller" if red >= 0 else f"{abs(red)}% larger"
+        if self.unread:
+            size_change += f" · NOT CHECKED: arguments of {self.unread} tool call(s), too deep or too large"
         if not self.total:
             return f"Nothing was checked: no facts to look for · {size_change}"
         pct = round(self.survival_rate * 100)
@@ -214,6 +228,7 @@ class Receipt:
             "survival_rate": round(self.survival_rate, 4),
             "token_reduction": round(self.token_reduction, 4),
             "ok": self.ok,
+            **({"unread": self.unread} if self.unread else {}),
         }
 
 
@@ -236,19 +251,25 @@ def validate(
 
     Returns:
         A :class:`Receipt`. A fact "survived" if its normalized text occurs
-        at word boundaries in the concatenated, normalized ``after`` content —
+        at word boundaries in the normalized ``after`` text or one tool call field —
         a lexical, conservative check that under-counts rather than over-claims
         (``42`` does not survive inside ``142``, nor ``API`` inside ``rapid``).
     """
+    before_fields, unread_before = _fields(before)
+    after_fields, unread_after = _fields(after)
     if facts is None:
-        facts = extract_facts("\0".join(_fields(before)))
+        found: dict[str, str] = {}
+        for field in before_fields:
+            for fact in extract_facts(field):
+                found.setdefault(_norm(fact), fact)
+        facts = list(found.values())
 
-    after_text = "\0".join(map(_norm, _fields(after)))
+    texts = [_norm(field) for field in after_fields]
     survived: list[str] = []
     dropped: list[str] = []
     for fact in facts:
         key = _norm(fact)
-        if key and _contains_fact(after_text, key):
+        if key and any(key in text and _contains_fact(text, key) for text in texts):
             survived.append(fact)
         else:
             dropped.append(fact)
@@ -259,4 +280,5 @@ def validate(
         dropped=dropped,
         tokens_before=_count_messages_tokens(before),
         tokens_after=_count_messages_tokens(after),
+        unread=max(unread_before, unread_after),
     )
