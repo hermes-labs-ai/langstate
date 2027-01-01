@@ -36,6 +36,7 @@ from langstate.compress import _count_messages_tokens, _message_text
 
 _WS = re.compile(r"\s+")
 _WORD = re.compile(r"\w")
+_WORDS = re.compile(r"\w+")
 
 # Salient-fact patterns. Deliberately conservative: money, ratios, percentages,
 # multi-digit numbers, acronyms, and proper nouns — the token classes that carry
@@ -282,17 +283,21 @@ def validate(
     # NUL is not part of a word. So a fact without NUL is in this text, at word
     # boundaries, exactly if it is in one of the fields.
     joined = "\0".join(texts)
+    words: set[str] | None = None  # every whole word of it, for facts that are one word
     survived: list[str] = []
     dropped: list[str] = []
     for fact in facts:
         key = _norm(fact)
-        if key and (
-            key in texts
-            or any(_contains_fact(text, key) for text in (texts if "\0" in key else [joined]))
-        ):
-            survived.append(fact)
+        if _WORDS.fullmatch(key):
+            if words is None:
+                words = set(_WORDS.findall(joined))
+            kept = key in words
         else:
-            dropped.append(fact)
+            kept = key != "" and (
+                key in texts
+                or any(_contains_fact(text, key) for text in (texts if "\0" in key else [joined]))
+            )
+        (survived if kept else dropped).append(fact)
 
     return Receipt(
         facts_checked=list(facts),

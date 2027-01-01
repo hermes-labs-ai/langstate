@@ -184,6 +184,24 @@ def test_many_ids_in_one_argument_are_checked_quickly(field):
     assert time.process_time() - start < 15  # 58 s when each fact searched every field
 
 
+def test_many_missing_ids_are_reported_quickly():
+    ids = [str(n) for n in range(10_000, 60_000)]
+    before = [_call(json.dumps(ids))]
+    after = [_call(json.dumps(list(range(700_000, 750_000))))]
+    start = time.process_time()
+    receipt = validate(before, after, facts=ids)
+    assert time.process_time() - start < 1  # 15 s when each fact searched the whole text
+    assert receipt.dropped == ids
+
+
+@pytest.mark.parametrize("fact", ["42", "a_1", "e\u0301", "漢字", "٤٢", "हिन्दी", "straße", "ID7"])
+def test_one_word_fact_needs_the_whole_word(fact):
+    for text in (fact, f"({fact})", f"- {fact.upper()}." if fact.isascii() else f"- {fact}."):
+        assert validate([], [_call(json.dumps({"v": text}))], facts=[fact]).ok
+    for text in (f"x{fact}", f"{fact}_", f"7{fact}8"):
+        assert validate([], [_call(json.dumps({"v": text}))], facts=[fact]).dropped == [fact]
+
+
 def test_container_that_holds_itself_is_read_once():
     arguments = {"path": PATH}
     arguments["again"] = [arguments]
