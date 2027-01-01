@@ -1,7 +1,10 @@
 """validate reads tool calls field by field, and an empty check says so."""
 
+import enum
 import json
+import random
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -142,6 +145,40 @@ def test_long_number_in_json_text_is_found(digit_limit):
     chat = [_call('{"n":' + number + "}")]
     receipt = validate(chat, chat, facts=[number])
     assert (receipt.ok, receipt.unread) == (True, 0)
+
+
+def test_scalars_keep_their_own_spelling():
+    rng = random.Random(7)
+    tokens = ["Infinity", "-Infinity", "NaN", "true", "false", "null", "1.0", "1E400", "-0", "1e5"]
+    for _ in range(500):
+        number = rng.choice(["", "-"]) + str(rng.randrange(10 ** rng.randint(1, 30)))
+        number += rng.choice(["", f".{rng.randrange(1000):04}"])
+        tokens.append(number + rng.choice(["", "e5", "E+07", "e-400", "E400"]))
+    for token in tokens:
+        for arguments in (f'{{"v":{token}}}', f"[{token}]", token):
+            after = [_call(arguments, name="f")]
+            respelled = str(json.loads(token))
+            # A number is also found inside a longer one, so skip those.
+            others = [] if respelled.lower() in token.lower() else [respelled]
+            receipt = validate([], after, facts=[token, *others])
+            assert (receipt.survived, receipt.dropped) == ([token], others)
+
+
+def test_decoded_values_are_read_as_json_writes_them():
+    class Mode(str, enum.Enum):
+        FAST = "quick"
+
+    chat = [_call({"a": float("inf"), "b": float("-inf"), "c": float("nan"), "d": Mode.FAST, "e": True})]
+    receipt = validate([], chat, facts=["Infinity", "NaN", "quick", "true", "INF", "Mode", "FAST"])
+    assert receipt.dropped == ["INF", "Mode", "FAST"]
+
+
+def test_many_ids_in_one_argument_are_found_quickly():
+    ids = [str(n) for n in range(10000, 60000)]
+    chat = [_call("[" + ",".join(ids) + "]")]
+    start = time.perf_counter()
+    assert validate(chat, chat, facts=ids).ok
+    assert time.perf_counter() - start < 10  # 30 s when each fact searched every field
 
 
 def test_container_that_holds_itself_is_read_once():

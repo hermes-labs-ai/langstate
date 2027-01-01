@@ -91,8 +91,10 @@ def _values(node: object) -> list[str]:
                 stack += [part for item in reversed(node.items()) for part in reversed(item)]
             else:
                 stack += reversed(node)
-        elif node is None or isinstance(node, bool):
-            found.append(json.dumps(node))
+        elif node is None or isinstance(node, (bool, int, float)):
+            found.append(json.dumps(node))  # "true" and "Infinity", not "True" and "inf"
+        elif isinstance(node, str):
+            found.append(str.__str__(node))  # the value, also of a string enum
         else:
             found.append(str(node))
     return found
@@ -109,10 +111,9 @@ def _argument_fields(body: object) -> list[str] | None:
     try:
         if not is_json:
             return _values(arguments)
-        # Keep repeated keys, and numbers as they were written.
-        return _values(
-            json.loads(arguments, object_pairs_hook=list, parse_int=str, parse_float=str)
-        )
+        # Keep repeated keys, and numbers and constants as they were written.
+        written = dict.fromkeys(("parse_int", "parse_float", "parse_constant"), str)
+        return _values(json.loads(arguments, object_pairs_hook=list, **written))
     except ValueError:  # not JSON: one field of text. Or an int too long for str()
         return [arguments] if is_json else None
     except RecursionError:
@@ -270,12 +271,15 @@ def validate(
                 found.setdefault(_norm(fact), fact)
         facts = list(found.values())
 
-    texts = [_norm(field) for field in after_fields]
+    texts = dict.fromkeys(map(_norm, after_fields))
     survived: list[str] = []
     dropped: list[str] = []
     for fact in facts:
         key = _norm(fact)
-        if key and any(key in text and _contains_fact(text, key) for text in texts):
+        # A fact that is a whole field is found at once. The rest needs a search.
+        if key and (
+            key in texts or any(key in text and _contains_fact(text, key) for text in texts)
+        ):
             survived.append(fact)
         else:
             dropped.append(fact)
