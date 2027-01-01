@@ -59,12 +59,12 @@ def ollama(
     By default the context is as large as the prompt and the answer can need, up to
     16,384 tokens, then the server's own default is tried. ``num_ctx`` sets a fixed
     size instead: larger for longer chats, smaller to save memory. The answer gets
-    at most half of it. What still does not fit is left out of the middle of the
-    prompt, and the summary starts with a note that says so.
+    at most half of it, and a summary cut off there says so. What still does not fit
+    is left out of the middle of the prompt, and the summary starts with a note.
     """
     if num_ctx is not None and (type(num_ctx) is not int or num_ctx < 1024):
         raise ValueError(f"num_ctx must be an integer of at least 1024, got {num_ctx!r}")
-    largest = num_ctx or _LARGEST_CONTEXT
+    largest = num_ctx or max(_LARGEST_CONTEXT, 2 * num_predict)
     answer = num_predict if 0 < num_predict < largest // 2 else largest // 2
 
     def _ask(prompt: str, context: int | None) -> str | None:
@@ -108,6 +108,8 @@ def ollama(
         if not content:
             limit = "num_ctx" if answer < num_predict else "num_predict"
             raise RuntimeError(f"Ollama returned empty content. Increase {limit}.")
+        if result.get("done_reason") == "length":
+            content = f"[This summary was cut off after {answer} tokens and is incomplete]\n{content}"
         if (context is None or _most_tokens(prompt) > context) and not _refuses():
             content = (
                 "[This Ollama version may have dropped the oldest messages without saying so. "

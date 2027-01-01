@@ -168,6 +168,18 @@ def test_empty_answer_names_the_limit_that_cut_it(ollama, options, limit):
         _scaffold(100, **options)
 
 
+def test_summary_cut_off_at_the_answer_limit_says_so(ollama):
+    ollama.words = 5000
+    assert "cut off after 4096 tokens and is incomplete]\n- state" in _scaffold(100, num_ctx=8192)
+    assert "cut off" not in _scaffold(100)
+
+
+def test_larger_answer_gets_a_larger_context(ollama):
+    adapters.ollama(url=adapters.OLLAMA_URL, num_predict=16000)("A chat. " * 1000)
+    options = ollama.requests[0]["options"]
+    assert (options["num_predict"], options["num_ctx"]) == (16000, 24576)
+
+
 def test_slow_answer_is_not_called_unreachable(ollama):
     ollama.delay = 1
     summarize = adapters.ollama(url=adapters.OLLAMA_URL, timeout=0.2)

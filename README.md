@@ -295,7 +295,7 @@ from the summary. Check the ones that matter with `validate`.
 
 With more memory, pass `num_ctx` to read longer chats, for example
 `compress(messages, num_ctx=32768)`. The answer gets up to half of the context,
-and at most 8,000 tokens. Measured once with `qwen3:4b` on a Mac with 48 GB:
+and at most 8,000 tokens. A summary cut off there says so. Measured once with `qwen3:4b` on a Mac with 48 GB:
 
 | `num_ctx` | Memory for the model |
 |---|---|
