@@ -47,7 +47,7 @@ Ollama running locally and qwen3:4b pulled. Otherwise they are skipped.
 ## Output shape
 
 - `compress(messages)` returns a shorter list in the same OpenAI format
-- System prompts preserved verbatim
+- System and developer messages preserved verbatim
 - Last 4 user-initiated turns preserved verbatim by default, including tool exchanges
 - Older turns → `[SCAFFOLD STATE — compressed from N earlier messages]\n<summary>` system message
 

@@ -31,6 +31,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from langstate.compress import _count_messages_tokens, _message_text
+
 _WS = re.compile(r"\s+")
 
 # Salient-fact patterns. Deliberately conservative: money, ratios, percentages,
@@ -69,12 +71,7 @@ def _contains_fact(haystack: str, key: str) -> bool:
 
 
 def _messages_text(messages: list[dict]) -> str:
-    return "\n".join(m.get("content", "") or "" for m in messages)
-
-
-def _approx_tokens(messages: list[dict]) -> int:
-    """Rough token count (~4 chars/token), matching langstate.compress."""
-    return sum(len(m.get("content", "") or "") // 4 for m in messages)
+    return "\n".join(_message_text(m) for m in messages)
 
 
 def extract_facts(text: str) -> list[str]:
@@ -168,7 +165,8 @@ def validate(
     """Check which facts from ``before`` survived compression into ``after``.
 
     Args:
-        before: original messages (pre-compression).
+        before: original messages (pre-compression). Content may be a string or
+            a list of parts; only the text parts of a list are read and counted.
         after: compressed messages returned by :func:`langstate.compress`.
         facts: optional explicit list of fact strings to check. If ``None``,
             facts are auto-extracted from ``before`` via :func:`extract_facts`
@@ -197,6 +195,6 @@ def validate(
         facts_checked=list(facts),
         survived=survived,
         dropped=dropped,
-        tokens_before=_approx_tokens(before),
-        tokens_after=_approx_tokens(after),
+        tokens_before=_count_messages_tokens(before),
+        tokens_after=_count_messages_tokens(after),
     )

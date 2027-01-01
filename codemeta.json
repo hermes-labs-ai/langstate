@@ -2,7 +2,7 @@
   "@context": "https://w3id.org/codemeta/3.1",
   "@type": "SoftwareSourceCode",
   "name": "langstate",
-  "description": "Compresses long OpenAI-format LLM conversations into an inspectable [SCAFFOLD STATE] system message, keeping system prompts and recent turns verbatim, and gives a deterministic lexical receipt for whether explicitly named facts survived compression.",
+  "description": "Compresses long OpenAI-format LLM conversations into an inspectable [SCAFFOLD STATE] system message, keeping system and developer messages and recent turns verbatim, and gives a deterministic lexical receipt for whether explicitly named facts survived compression.",
   "codeRepository": "https://github.com/hermes-labs-ai/langstate",
   "version": "0.2.5",
   "license": "https://spdx.org/licenses/Apache-2.0",

@@ -1,16 +1,16 @@
 # langstate
 
 Context compression for OpenAI-format messages. Summarizes older conversation
-history into a scaffold message while keeping system prompts and recent turns
-verbatim. A deterministic lexical receipt checks whether explicitly selected
-facts remain present after compression.
+history into a scaffold message while keeping system and developer messages and
+recent turns verbatim. A deterministic lexical receipt checks whether
+explicitly selected facts remain present after compression.
 
 ## What it is
 
 `compress(messages)` takes an OpenAI-format messages list and returns one with
 older turns summarized:
 
-- System prompts kept verbatim
+- System and developer messages kept verbatim
 - Last 4 user-initiated turns kept verbatim by default, including tool exchanges
 - Older turns summarized into a `[SCAFFOLD STATE]` system message
 - Output is valid OpenAI chat format, drop-in for any OpenAI-compatible API
@@ -53,8 +53,9 @@ from langstate.adapters import build, probe
 # Local Ollama (zero cost, default)
 compressed = compress(messages)
 
-# Optional remote alternative. Older non-system message content, including
-# tool results, goes to the selected provider. Only use data you can share.
+# Optional remote alternative. Older message content, including tool results
+# but not system or developer messages, goes to the selected provider. Only use
+# data you can share.
 # compressed = compress(messages, summarizer=build("openai"))
 
 # Optional availability check sends a short test prompt.

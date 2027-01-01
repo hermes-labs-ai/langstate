@@ -4,6 +4,11 @@
 
 - Package the `langstate-handoff` skill as a Claude Code plugin. The skill now says when to use it
   and reads the texts from files.
+- Fix: `compress` keeps `developer` messages word for word, as it already did for `system`
+  messages. Earlier versions sent older ones to the summarizer and removed them from the result.
+  If you relied on developer messages being summarized, expect longer results.
+- Fix: `validate` reads the text parts of messages whose content is a list instead of raising
+  `TypeError`. Images and other parts are skipped and not counted.
 - Maintainers now use the internal reviewer for local Gate checks.
 
 ## [0.2.5] - 2026-12-31

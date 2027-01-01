@@ -93,13 +93,16 @@ missing, contradicted or unsupported.
 
 In your own OpenAI-format chat, LangState summarizes older turns in an
 editable `[SCAFFOLD STATE]` system message. It keeps recent turns and
-system messages verbatim. Review, edit or reject the summary before reuse.
+system and developer messages verbatim. Review, edit or reject the summary
+before reuse.
 
 Use your original and compressed message lists for `before` and `after`.
 Choose phrases from the original that matter to the next task. `validate`
 looks for those strings anywhere in the result at word boundaries, ignoring
-case and differences in whitespace. It checks literal text and can miss a
-paraphrase. Compression is lossy. Keep the original when exact history matters.
+case and differences in whitespace. When a message's content is a list of
+parts, it reads the text parts and skips images, audio and files. It checks
+literal text and can miss a paraphrase. Compression is lossy. Keep the
+original when exact history matters.
 
 LangState has no runtime dependencies beyond the standard library. To try
 the default summarizer, prepare a local [Ollama](https://ollama.com/) model once:
@@ -201,10 +204,28 @@ By default, `compress` starts compressing at six user-initiated turns. A turn
 begins with a user message and includes the following assistant messages and
 tool exchanges up to the next user message. The function:
 
-1. retains all `system` messages and the requested recent suffix verbatim;
-2. sends the older non-system messages to the selected summarizer;
+1. retains all `system` and `developer` messages and the requested recent suffix verbatim;
+2. sends the other older messages to the selected summarizer;
 3. inserts that result as `[SCAFFOLD STATE — compressed from N earlier messages]`;
 4. returns the resulting OpenAI-format list.
+
+### What is kept word for word
+
+- Every message with the role `system` or `developer`, wherever it appears.
+  Those older than the recent turns move ahead of the scaffold in their
+  original order. Those inside the recent turns stay in place.
+- Every message in the last `preserve_recent` user-initiated turns, whatever
+  its role.
+- The whole list, when it has fewer than `min_turns_to_compress` user-initiated
+  turns or no turns older than the recent ones.
+
+Everything else is replaced by the summary, including a rule written in an
+older `user`, `assistant` or `tool` message. Version 0.2.5 and earlier also
+summarized older `developer` messages.
+
+The scaffold is always a `system` message. If your API does not accept `system`
+and `developer` messages in one request, change its role before sending.
+Keeping a rule in the list does not mean a model will follow it.
 
 You can use the result with an OpenAI-compatible chat client, or keep the
 scaffold as an auditable intermediate artifact. The library does not make a
@@ -213,8 +234,9 @@ semantic preservation claim about the model-generated summary.
 ## Choose a summarizer
 
 Ollama runs locally by default. If you choose OpenAI or Anthropic,
-LangState sends the content of older non-system messages, including tool
-results, to that provider for summarization. Only use data you can share.
+LangState sends the content of older messages other than `system` and
+`developer`, including tool results, to that provider for summarization.
+Only use data you can share.
 
 | Option | Default/model | What you provide |
 |---|---|---|

@@ -2,7 +2,7 @@
 langstate.compress — Scaffold-aware context compression for OpenAI-format messages.
 
 Summarizes older conversation history into a scaffold message while keeping
-the system prompt and recent turns verbatim. Uses a local Ollama model
+system and developer messages and recent turns verbatim. Uses a local Ollama model
 (qwen3:4b) by default.
 
 Usage:
@@ -18,6 +18,8 @@ from langstate import adapters as _adapters
 OLLAMA_URL = "http://localhost:11434/api/chat"
 DEFAULT_MODEL = "qwen3:4b"
 PRESERVE_RECENT = 4  # keep last N user-initiated turns verbatim
+# Roles that carry standing instructions. Never summarized.
+_INSTRUCTION_ROLES = ("system", "developer")
 
 Summarizer = Callable[[str], str]
 
@@ -27,9 +29,20 @@ def _count_tokens_approx(text: str) -> int:
     return len(text) // 4
 
 
+def _message_text(message: dict) -> str:
+    """Text of one message. In a list of content parts, only text parts count."""
+    content = message.get("content") or ""
+    if isinstance(content, list):
+        return "\n".join(
+            part["text"] for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    return content
+
+
 def _count_messages_tokens(messages: list[dict]) -> int:
-    """Approximate total tokens across all messages."""
-    return sum(_count_tokens_approx(m.get("content", "")) for m in messages)
+    """Approximate total tokens across the text of all messages."""
+    return sum(_count_tokens_approx(_message_text(m)) for m in messages)
 
 
 def _build_compression_prompt(text: str) -> str:
@@ -60,7 +73,9 @@ def compress(
     min_turns_to_compress: int = 6,
     summarizer: Summarizer | None = None,
 ) -> list[dict]:
-    """Summarize older messages while keeping system and recent turns verbatim.
+    """Summarize older messages, keeping instructions and recent turns verbatim.
+
+    Messages with the role "system" or "developer" are never summarized.
 
     Args:
         messages: List of dicts with "role" and "content" keys.
@@ -98,7 +113,7 @@ def compress(
     if n_turns < min_turns_to_compress:
         return list(messages)
 
-    if not any(m.get("role") != "system" for m in messages):
+    if all(m.get("role") in _INSTRUCTION_ROLES for m in messages):
         return list(messages)
 
     # Keep entire user-initiated turns, including assistant tool calls and
@@ -114,12 +129,12 @@ def compress(
     else:
         recent_start = len(messages)
 
-    # System messages before the cut are kept verbatim ahead of the scaffold;
-    # system messages inside the recent tail stay in place so the retained
-    # suffix is returned verbatim and in its original order.
+    # System and developer messages before the cut are kept verbatim, in order,
+    # ahead of the scaffold; those inside the recent tail stay in place so the
+    # retained suffix is returned verbatim and in its original order.
     older = messages[:recent_start]
-    system_msgs = [m for m in older if m.get("role") == "system"]
-    history_msgs = [m for m in older if m.get("role") != "system"]
+    instruction_msgs = [m for m in older if m.get("role") in _INSTRUCTION_ROLES]
+    history_msgs = [m for m in older if m.get("role") not in _INSTRUCTION_ROLES]
     recent_msgs = messages[recent_start:]
 
     # Format history for summarization
@@ -147,8 +162,8 @@ def compress(
     # Build compressed messages
     compressed = []
 
-    # Keep system prompt(s)
-    compressed.extend(system_msgs)
+    # Keep system and developer messages
+    compressed.extend(instruction_msgs)
 
     # Insert scaffold summary as a system message
     compressed.append({
