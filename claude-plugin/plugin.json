@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "langstate",
+  "version": "0.2.5",
+  "description": "Check a handoff note or compaction summary against the original text for missing or reversed conditions. LangState looks up the phrases you choose; your agent compares the meaning. It cannot prevent or undo compaction.",
+  "homepage": "https://hermes-labs.ai/langstate",
+  "repository": "https://github.com/hermes-labs-ai/langstate",
+  "license": "Apache-2.0"
+}

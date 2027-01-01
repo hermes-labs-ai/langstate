@@ -44,6 +44,13 @@ The deterministic proof needs no model, network call, API key, or Ollama
 installation. Requires Python 3.10+. No runtime dependencies beyond the
 standard library.
 
+## Check an existing handoff in Codex
+
+[Install the handoff skill and try two migration notes](examples/CODEX-HANDOFF.md).
+Supply the original text. LangState checks chosen phrases locally. Ask the
+agent to compare the meaning separately, since a condition can be reversed
+even when every phrase matches.
+
 ## Key functions
 
 ```python

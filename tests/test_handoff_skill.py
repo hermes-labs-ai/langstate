@@ -82,3 +82,20 @@ def test_skill_check_stops_on_unusable_input(tmp_path, original, phrases, messag
     assert result.returncode == 1
     assert message in result.stderr
     assert result.stdout == ""
+
+
+def test_portable_plugin_for_codex_uses_the_same_skill_and_release():
+    portable = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
+    assert portable.pop("$schema") == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+    shared = ("name", "version", "description", "homepage", "repository", "license")
+    assert portable == {key: MANIFEST[key] for key in shared}
+    assert list((PLUGIN / "skills").glob("*/SKILL.md")) == [SKILL]
+
+
+def test_handoff_check_preserves_both_inputs(tmp_path):
+    handoff = "Budget: $4,000 cap, no overrun"
+    result = _run_skill_check(tmp_path, ORIGINAL, handoff, PHRASES)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["dropped"] == ["contractor hours included"]
+    assert (tmp_path / "original.txt").read_text(encoding="utf-8") == ORIGINAL
+    assert (tmp_path / "handoff.txt").read_text(encoding="utf-8") == handoff
