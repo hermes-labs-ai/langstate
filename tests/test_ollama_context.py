@@ -69,7 +69,7 @@ def ollama(monkeypatch):
 
     Stub.requests = []
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stub)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     monkeypatch.setattr(adapters, "OLLAMA_URL", f"http://127.0.0.1:{server.server_port}/api/chat")
     yield Stub
     server.shutdown()
