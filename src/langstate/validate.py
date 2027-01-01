@@ -183,10 +183,10 @@ def extract_facts(text: str) -> list[str]:
 
 @dataclass
 class Receipt:
-    """Result of a facts-survived check. Truthy iff nothing was dropped.
+    """Result of a facts-survived check. Truthy iff facts were checked and none dropped.
 
-    With no facts to look for, nothing can be dropped: ``ok`` is True and
-    ``survival_rate`` is 1.0. Check ``total`` as well before you rely on them.
+    With no facts to look for, ``ok`` is False, and ``survival_rate`` is 1.0 because
+    nothing was dropped.
     At least ``unread`` tool calls could not be read, because their arguments are too
     deep or too large: the larger count of the two sides. A fact that stands only in
     such a call is listed as dropped, even if the call was kept. ``ok`` can be True
@@ -216,7 +216,7 @@ class Receipt:
 
     @property
     def ok(self) -> bool:
-        return not self.dropped
+        return bool(self.total) and not self.dropped
 
     def __bool__(self) -> bool:
         return self.ok

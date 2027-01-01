@@ -214,8 +214,9 @@ contract; automatic fact extraction is a convenience heuristic. It does not
 look for file paths, so name those yourself. A number is also found inside a
 longer one, such as `42` in `-42.75`.
 
-With no facts to look for, the summary says that nothing was checked. `ok` is
-still true then, so a test should also require `receipt.total > 0`.
+With no facts to look for, `ok` is false and the summary says that nothing was
+checked. Up to version 0.2.7, `ok` was true then. If that is fine for your code,
+test `not receipt.dropped` instead.
 
 For persisted coding sessions, the [Cake handoff example](https://github.com/hermes-labs-ai/langstate/blob/main/examples/CAKE-LANGSTATE.md)
 keeps each task outcome and its paired tool evidence available for the next review.

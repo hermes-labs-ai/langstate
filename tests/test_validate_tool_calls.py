@@ -242,4 +242,4 @@ def test_check_without_facts_says_nothing_was_checked():
     after = [{"role": "system", "content": "delete the staging bucket"}]
     receipt = validate(before, after)
     assert receipt.summary() == "Nothing was checked: no facts to look for · 14% smaller"
-    assert (receipt.total, receipt.ok, receipt.survival_rate) == (0, True, 1.0)
+    assert (receipt.total, receipt.ok, receipt.survival_rate) == (0, False, 1.0)

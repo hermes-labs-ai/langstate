@@ -2,6 +2,11 @@
 
 ## [0.3.0] - Unreleased
 
+- **Upgrade note:** `Receipt.ok` is now `False` when there were no facts to check, and so is the
+  receipt itself in an `if` or `assert`. It was `True` before, although nothing had been checked.
+  This affects you if you call `validate` without `facts=[...]` on chats without names or numbers,
+  or with an empty list. To accept an empty check, test `not receipt.dropped`. `survival_rate`
+  is still `1.0` then.
 - Fix: a chat that did not fit in Ollama's context silently lost its oldest messages. The default
   context can be 4,096 tokens. The built-in Ollama summarizer now asks for enough context for the
   chat and the answer, up to 16,384 tokens, then tries the server's default. **This can use more

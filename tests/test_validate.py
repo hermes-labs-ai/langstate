@@ -55,7 +55,7 @@ def test_case_insensitive_survival():
 
 def test_empty_before_and_after():
     r = validate([], [])
-    assert r.ok and r.total == 0 and r.survival_rate == 1.0
+    assert not r.ok and not r and r.total == 0 and r.survival_rate == 1.0
 
 
 def test_summary_reports_counts_and_drops():
