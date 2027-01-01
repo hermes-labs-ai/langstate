@@ -106,11 +106,20 @@ original when exact history matters.
 
 `validate` also reads the names and arguments of tool calls. There, a phrase
 must lie within one name, key or value, so a command stored as a list of words
-is reported as missing. Arguments that are nested too deeply or hold a number
-too long for Python are not checked, and the receipt says so. Tool calls do not
-reach the summary yet: a path that appears only in an older call is lost, and
-`validate` reports it if you ask for it. Sending tool calls to the summarizer
-is planned for a later version.
+is reported as missing. Arguments that are not valid JSON are searched as one
+piece of text.
+
+Arguments that are nested too deeply, or that hold a Python integer too long to
+convert to text, are not read. (A long number in JSON text is.) The receipt
+then says that at least N calls could not be read, in `unread`: the larger
+count of the two sides. A fact you ask for that stands only in such a call is
+listed as dropped, even if that call was kept unchanged. `ok` can be true while
+`unread` is above 0. `as_dict()` has the key `unread` only then, which matters
+if you write receipts to fixed columns.
+
+Tool calls do not reach the summary yet: a path that appears only in an older
+call is lost, and `validate` reports it if you ask for it. Sending tool calls to
+the summarizer is planned for a later version.
 
 LangState has no runtime dependencies beyond the standard library. To try
 the default summarizer, prepare a local [Ollama](https://ollama.com/) model once:

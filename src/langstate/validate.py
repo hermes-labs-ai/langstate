@@ -101,18 +101,20 @@ def _values(node: object) -> list[str]:
 def _argument_fields(body: object) -> list[str] | None:
     """Each key and value of one call's arguments. None if too deep or too large to read."""
     arguments = _get(body, "arguments")
+    is_json = isinstance(arguments, str)
     if arguments is None:
         arguments = _get(body, "input")  # custom tools: free text, never decoded
-        return [] if arguments is None else _values(arguments)
+        if arguments is None:
+            return []
     try:
-        if not isinstance(arguments, str):
+        if not is_json:
             return _values(arguments)
         # Keep repeated keys, and numbers as they were written.
         return _values(
             json.loads(arguments, object_pairs_hook=list, parse_int=str, parse_float=str)
         )
-    except ValueError:  # not JSON: one field of text. Or a number too long for str()
-        return [arguments] if isinstance(arguments, str) else None
+    except ValueError:  # not JSON: one field of text. Or an int too long for str()
+        return [arguments] if is_json else None
     except RecursionError:
         return None
 
@@ -176,7 +178,10 @@ class Receipt:
 
     With no facts to look for, nothing can be dropped: ``ok`` is True and
     ``survival_rate`` is 1.0. Check ``total`` as well before you rely on them.
-    ``unread`` counts tool calls whose arguments are too deep or too large to check.
+    At least ``unread`` tool calls could not be read, because their arguments are too
+    deep or too large: the larger count of the two sides. A fact that stands only in
+    such a call is listed as dropped, even if the call was kept. ``ok`` can be True
+    while ``unread`` is above 0. ``as_dict`` has this key only then.
     """
 
     facts_checked: list[str]
@@ -211,7 +216,7 @@ class Receipt:
         red = round(self.token_reduction * 100)
         size_change = f"{red}% smaller" if red >= 0 else f"{abs(red)}% larger"
         if self.unread:
-            size_change += f" · NOT CHECKED: arguments of {self.unread} tool call(s), too deep or too large"
+            size_change += f" · NOT CHECKED: at least {self.unread} tool call(s) could not be read"
         if not self.total:
             return f"Nothing was checked: no facts to look for · {size_change}"
         pct = round(self.survival_rate * 100)
@@ -243,7 +248,8 @@ def validate(
         before: original messages (pre-compression). Content may be a string or
             a list of parts; only the text parts of a list are read and counted.
             Names, argument keys and argument values of tool calls are read too, but
-            not counted. A fact must lie within one of them.
+            not counted. A fact must lie within one of them. Arguments that are not
+            valid JSON are one piece of text.
         after: compressed messages returned by :func:`langstate.compress`.
         facts: optional explicit list of fact strings to check. If ``None``,
             facts are auto-extracted from ``before`` via :func:`extract_facts`

@@ -8,8 +8,13 @@
   receipt you log. To check only what matters to you, pass `facts=[...]`.
 - `validate` reads the names and arguments of tool calls, so you can check a path or command that
   appears nowhere else. A phrase must lie within one name, key or value. A command stored as a
-  list of words is therefore reported as missing. Arguments that are nested too
-  deeply or hold a number too long for Python are not checked, and the receipt says so. The size figure still counts message text only.
+  list of words is therefore reported as missing. Arguments that are not valid JSON are searched
+  as one piece of text. The size figure still counts message text only.
+- Arguments that are nested too deeply, or that hold a Python integer too long to convert to text,
+  are not read. The receipt says that at least N calls could not be read. A fact you ask for that
+  stands only in such a call is listed as dropped, even if that call was kept unchanged. Such a
+  receipt has one more key, `unread`, in `as_dict()`, which matters for fixed columns, and `ok`
+  can be `True` while `unread` is above 0.
 - With no facts to look for, `Receipt.summary()` says that nothing was checked instead of
   `0/0 facts survived (100%)`. `ok` is still `True` and `survival_rate` still `1.0`, so check
   `total` as well.

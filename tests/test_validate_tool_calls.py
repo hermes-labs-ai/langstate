@@ -1,6 +1,7 @@
 """validate reads tool calls field by field, and an empty check says so."""
 
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -104,16 +105,43 @@ def test_arguments_nested_too_deeply_are_reported_as_not_checked():
     assert receipt.survived == ["delete_file", PATH]
     assert receipt.dropped == ["North", fragment]
     assert receipt.as_dict()["unread"] == 1
-    assert "NOT CHECKED: arguments of 1 tool call(s)" in receipt.summary()
+    assert "NOT CHECKED: at least 1 tool call(s) could not be read" in receipt.summary()
     empty = validate(chat[:1], [])
     assert empty.total == 0
     assert "NOT CHECKED" in empty.summary()
 
 
-def test_number_too_long_for_python_is_reported_as_not_checked():
-    chat = [_call({"path": PATH, "n": 10**5000})]
+def test_unread_is_the_larger_count_of_the_two_sides():
+    first, second = (_call("[" * 200_000 + json.dumps(name)) for name in ("a", "b"))
+    assert validate([first], [first]).unread == 1  # the same call on both sides
+    assert validate([first], [second]).unread == 1  # a different one on each side
+    assert validate([first, second], [second]).unread == 2
+    assert validate([], [first]).unread == 1
+    assert "unread" not in validate([], []).as_dict()
+
+
+@pytest.fixture
+def digit_limit():
+    if not hasattr(sys, "set_int_max_str_digits"):
+        pytest.skip("this Python converts integers of any length")
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(4300)
+    yield
+    sys.set_int_max_str_digits(before)
+
+
+@pytest.mark.parametrize("wrap", [_call, lambda value: _custom(value, name="delete_file")])
+def test_integer_too_long_for_python_is_reported_as_not_read(digit_limit, wrap):
+    chat = [wrap({"path": PATH, "n": 10**5000})]
     receipt = validate(chat, chat, facts=["delete_file", PATH])
     assert (receipt.survived, receipt.dropped, receipt.unread) == (["delete_file"], [PATH], 1)
+
+
+def test_long_number_in_json_text_is_found(digit_limit):
+    number = "1" + "0" * 5000
+    chat = [_call('{"n":' + number + "}")]
+    receipt = validate(chat, chat, facts=[number])
+    assert (receipt.ok, receipt.unread) == (True, 0)
 
 
 def test_container_that_holds_itself_is_read_once():
