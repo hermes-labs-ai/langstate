@@ -90,8 +90,8 @@ def load_session(path: Path) -> CakeSession:
                 raise ValueError("interleaved function calls after partial outputs are unsupported")
             seen_calls.add(call_id)
             pending[call_id] = (line_number, record)
-            # LangState summarizes content, so include the typed call there as
-            # well as in OpenAI's tool_calls. This adapter never executes it.
+            # Include the whole typed Cake record in the content as well as in
+            # OpenAI's tool_calls. This adapter never executes it.
             tool_call = {
                 "id": call_id,
                 "type": "function",
@@ -318,7 +318,12 @@ def main() -> int:
                 return summary
         else:
             summarizer = None  # LangState's local Ollama default; no API key.
-        after = compress(before, preserve_recent=args.preserve_recent, summarizer=summarizer)
+        after = compress(
+            before,
+            preserve_recent=args.preserve_recent,
+            summarizer=summarizer,
+            include_tool_arguments=False,  # load_session already put them in the content
+        )
         scaffold = next(
             (
                 m

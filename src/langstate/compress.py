@@ -11,6 +11,7 @@ Usage:
     response = client.chat.completions.create(messages=compressed, model=target_model)
 """
 
+import json
 from collections.abc import Callable
 
 from langstate import adapters as _adapters
@@ -22,6 +23,8 @@ PRESERVE_RECENT = 4  # keep last N user-initiated turns verbatim
 _INSTRUCTION_ROLES = ("system", "developer")
 # Content part types whose "text" is message text (Chat Completions and Responses).
 _TEXT_PART_TYPES = ("text", "input_text", "output_text")
+# Longer arguments of one tool call are cut in the middle for the summarizer.
+_ARGUMENT_HEAD, _ARGUMENT_TAIL = 1500, 500
 
 Summarizer = Callable[[str], str]
 
@@ -44,9 +47,67 @@ def _message_text(message: dict) -> str:
     return content
 
 
+def _field(obj: object, name: str) -> object:
+    """Read a field from a dict or from an SDK object."""
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
+def _tool_calls(message: dict) -> list[tuple[str, str]]:
+    """Name and arguments of each tool call; "" for a part that is missing."""
+    calls = message.get("tool_calls")
+    bodies = [
+        _field(call, "function") or _field(call, "custom")
+        for call in (calls if isinstance(calls, (list, tuple)) else ())
+    ]
+    if message.get("function_call"):  # the older, single-call format
+        bodies.append(message["function_call"])
+    found = []
+    for body in bodies:
+        arguments = _field(body, "arguments")
+        if arguments is None:
+            arguments = _field(body, "input")  # custom tools
+        if arguments is None:
+            arguments = ""
+        elif not isinstance(arguments, str):
+            arguments = json.dumps(arguments, ensure_ascii=False, default=str)
+        found.append((str(_field(body, "name") or ""), arguments.strip()))
+    return found
+
+
+def _history_text(messages: list[dict], include_tool_arguments: bool) -> tuple[str, bool]:
+    """Messages as text for the summarizer, and whether any arguments were cut."""
+    lines = []
+    cut = False
+    for message in messages:
+        role = message["role"].upper()
+        content = message.get("content", "")
+        calls = _tool_calls(message)
+        if content or not calls:
+            lines.append(f"[{role}]: {'' if content is None else content}")
+        for name, arguments in calls:
+            left_out = len(arguments) - _ARGUMENT_HEAD - _ARGUMENT_TAIL
+            if not arguments:
+                arguments = "(no arguments)"
+            elif not include_tool_arguments:
+                arguments = "(arguments left out)"
+            elif left_out > 0:
+                cut = True
+                arguments = (
+                    f"{arguments[:_ARGUMENT_HEAD]}"
+                    f" [... {left_out} characters left out here ...] "
+                    f"{arguments[-_ARGUMENT_TAIL:]}"
+                )
+            lines.append(f"[{role} TOOL CALL]: {name or 'unnamed tool'} {arguments}")
+    return "\n".join(lines), cut
+
+
 def _count_messages_tokens(messages: list[dict]) -> int:
-    """Approximate total tokens across the text of all messages."""
-    return sum(_count_tokens_approx(_message_text(m)) for m in messages)
+    """Approximate total tokens across the text and tool calls of all messages."""
+    return sum(
+        _count_tokens_approx(_message_text(m))
+        + sum(_count_tokens_approx(name + arguments) for name, arguments in _tool_calls(m))
+        for m in messages
+    )
 
 
 def _build_compression_prompt(text: str) -> str:
@@ -76,6 +137,7 @@ def compress(
     ollama_url: str = OLLAMA_URL,
     min_turns_to_compress: int = 6,
     summarizer: Summarizer | None = None,
+    include_tool_arguments: bool = True,
 ) -> list[dict]:
     """Summarize older messages, keeping instructions and recent turns verbatim.
 
@@ -91,6 +153,10 @@ def compress(
             user-initiated turns are present.
         summarizer: Optional ``summarize(prompt) -> str`` callable. If None, falls back
             to a local Ollama adapter (qwen3:4b) for back-compat with the MVP.
+        include_tool_arguments: Send the arguments of older tool calls to the
+            summarizer. Set to False to send only the names of the tools. Above
+            2,000 characters, the middle of one call's arguments is left out, and
+            the prompt and the scaffold say so.
 
     Returns:
         Compressed messages list in the same OpenAI format.
@@ -142,9 +208,7 @@ def compress(
     recent_msgs = messages[recent_start:]
 
     # Format history for summarization
-    history_text = "\n".join(
-        f"[{m['role'].upper()}]: {m.get('content', '')}" for m in history_msgs
-    )
+    history_text, arguments_cut = _history_text(history_msgs, include_tool_arguments)
 
     # Compress via the chosen summarizer (default: local Ollama, MVP back-compat)
     if summarizer is None:
@@ -174,7 +238,9 @@ def compress(
         "role": "system",
         "content": (
             f"[SCAFFOLD STATE — compressed from {len(history_msgs)} earlier messages]\n"
-            f"{summary}"
+            + ("[Long tool call arguments were shortened before this summary]\n"
+               if arguments_cut else "")
+            + summary
         ),
     })
 

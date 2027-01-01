@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.7] - 2027-01-01
+
+- **Privacy:** `compress` now sends the names and arguments of older tool calls, such as file
+  paths and commands, to the summarizer you chose. With OpenAI, Anthropic or another remote
+  summarizer, they leave your machine. To leave the arguments out, call
+  `compress(messages, include_tool_arguments=False)`. The names are still sent.
+- Fix: a tool call without text reached the summarizer as `[ASSISTANT]: None`, so its file paths
+  and other arguments were lost. Above 2,000 characters, the middle of one call's arguments is
+  left out. The prompt says how much, and the scaffold says that it happened.
+- Fix: `validate` reads the names and arguments of tool calls. An unchanged chat no longer loses
+  a path that only a tool call names. Without `facts=[...]`, more facts can be found and
+  reported as dropped, and values from arguments can appear in a receipt you log. The size
+  change now counts tool calls too.
+- Fix: with no facts to look for, `Receipt.summary()` says that nothing was checked instead of
+  `0/0 facts survived (100%)`. `ok` is still `True` and `survival_rate` still `1.0`, so check
+  `total` as well.
+
 ## [0.2.6] - 2027-01-01
 
 - Add a portable plugin manifest and a [Codex handoff example](examples/CODEX-HANDOFF.md)

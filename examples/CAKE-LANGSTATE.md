@@ -59,8 +59,9 @@ The output directory contains:
 - `receipt.json`: lexical fact retention, whether compression occurred, paired
   exchange count, terminal outcomes, and counts of omitted record types.
 
-Tool arguments are included in message content as well as `tool_calls` because
-LangState summarizes content. Results retain `tool_call_id`; parallel calls can
+Each whole Cake call record is included in message content as well as `tool_calls`.
+The example therefore passes `include_tool_arguments=False`, so the summarizer
+gets the arguments once. Results retain `tool_call_id`; parallel calls can
 finish out of order. Raw result text preserves source paths, receipt references,
 and error text without inventing a success/error classification for each tool.
 Prompt context, reasoning, hooks, skill activation and usage records are omitted

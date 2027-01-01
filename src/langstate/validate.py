@@ -28,10 +28,11 @@ receipt: a green receipt means the literal facts are demonstrably there.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 
-from langstate.compress import _count_messages_tokens, _message_text
+from langstate.compress import _count_messages_tokens, _message_text, _tool_calls
 
 _WS = re.compile(r"\s+")
 
@@ -70,8 +71,39 @@ def _contains_fact(haystack: str, key: str) -> bool:
     return re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", haystack) is not None
 
 
-def _messages_text(messages: list[dict]) -> str:
-    return "\n".join(_message_text(m) for m in messages)
+def _argument_values(arguments: str) -> str:
+    """Keys and values of JSON arguments without JSON escapes, one per line.
+
+    Text that is not valid JSON is returned as it is.
+    """
+    try:
+        # Keep numbers as they were written.
+        stack = [json.loads(arguments, parse_int=str, parse_float=str)]
+    except (ValueError, RecursionError):
+        return arguments
+    lines = []
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, value in reversed(node.items()):
+                stack += [value, key]
+        elif isinstance(node, list):
+            stack += reversed(node)
+        else:
+            lines.append(node if isinstance(node, str) else json.dumps(node))
+    return "\n".join(lines)
+
+
+def _messages_text(messages: list[dict], raw_arguments: bool = False) -> str:
+    """Text and tool calls of all messages, optionally also the arguments as sent."""
+    lines = []
+    for message in messages:
+        lines.append(_message_text(message))
+        for name, arguments in _tool_calls(message):
+            lines += [name, _argument_values(arguments)]
+            if raw_arguments:
+                lines.append(arguments)
+    return "\n".join(lines)
 
 
 def extract_facts(text: str) -> list[str]:
@@ -108,7 +140,11 @@ def extract_facts(text: str) -> list[str]:
 
 @dataclass
 class Receipt:
-    """Result of a facts-survived check. Truthy iff nothing was dropped."""
+    """Result of a facts-survived check. Truthy iff nothing was dropped.
+
+    With no facts to look for, nothing can be dropped: ``ok`` is True and
+    ``survival_rate`` is 1.0. Check ``total`` as well before you rely on them.
+    """
 
     facts_checked: list[str]
     survived: list[str]
@@ -138,9 +174,11 @@ class Receipt:
         return self.ok
 
     def summary(self) -> str:
-        pct = round(self.survival_rate * 100)
         red = round(self.token_reduction * 100)
         size_change = f"{red}% smaller" if red >= 0 else f"{abs(red)}% larger"
+        if not self.total:
+            return f"Nothing was checked: no facts to look for · {size_change}"
+        pct = round(self.survival_rate * 100)
         head = f"{len(self.survived)}/{self.total} facts survived ({pct}%) · {size_change}"
         if self.dropped:
             head += f" · DROPPED: {', '.join(self.dropped)}"
@@ -167,6 +205,7 @@ def validate(
     Args:
         before: original messages (pre-compression). Content may be a string or
             a list of parts; only the text parts of a list are read and counted.
+            Names and arguments of tool calls are read and counted too.
         after: compressed messages returned by :func:`langstate.compress`.
         facts: optional explicit list of fact strings to check. If ``None``,
             facts are auto-extracted from ``before`` via :func:`extract_facts`
@@ -181,7 +220,7 @@ def validate(
     if facts is None:
         facts = extract_facts(_messages_text(before))
 
-    after_text = _norm(_messages_text(after))
+    after_text = _norm(_messages_text(after, raw_arguments=True))
     survived: list[str] = []
     dropped: list[str] = []
     for fact in facts:
