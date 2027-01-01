@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.2.7] - 2027-01-01
+
+- **Receipts can change:** `validate` without `facts=[...]` now also finds names and numbers in
+  tool calls. If your code requires `receipt.ok`, it can newly fail although the summary is the
+  same, because these details were already missing. Values from arguments can also appear in a
+  receipt you log. To check only what matters to you, pass `facts=[...]`.
+- `validate` reads the names and arguments of tool calls, so you can check a path or command that
+  appears nowhere else. A phrase must lie within one name, key or value. A command stored as a
+  list of words is therefore reported as missing. Arguments that are not valid JSON are searched
+  as one piece of text. The size figure still counts message text only.
+- Arguments that are nested too deeply, or that hold a Python integer too long to convert to text,
+  are not read. The receipt says that at least N calls could not be read. A fact you ask for that
+  stands only in such a call is listed as dropped, even if that call was kept unchanged. Such a
+  receipt has one more key, `unread`, in `as_dict()`, which matters for fixed columns, and `ok`
+  can be `True` while `unread` is above 0.
+- With no facts to look for, `Receipt.summary()` says that nothing was checked instead of
+  `0/0 facts survived (100%)`. `ok` is still `True` and `survival_rate` still `1.0`, so check
+  `total` as well.
+- `compress` is unchanged. Tool calls still do not reach the summary; this is planned for a later
+  version.
+
 ## [0.2.6] - 2027-01-01
 
 - Add a portable plugin manifest and a [Codex handoff example](examples/CODEX-HANDOFF.md)

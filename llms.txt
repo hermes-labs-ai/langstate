@@ -15,7 +15,8 @@ older turns summarized:
 - Older turns summarized into a `[SCAFFOLD STATE]` system message
 - Output is an OpenAI-format message list. It can contain both `system` and `developer` messages; some APIs advise against sending both
 - `validate(before, after, facts=[...])` reports which selected facts remain
-  lexically present
+  lexically present, also in the names and arguments of tool calls. `compress`
+  does not send tool calls to the summarizer yet
 
 Built on the LPCI approach: stateless models hold working state through the
 language scaffold in their context.
@@ -36,7 +37,7 @@ language scaffold in their context.
 ## Try it
 
 ```
-python -m pip install langstate==0.2.6
+python -m pip install langstate==0.2.7
 langstate demo
 ```
 
