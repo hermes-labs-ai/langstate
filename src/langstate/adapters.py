@@ -44,7 +44,7 @@ DEFAULT_LOCAL_MODEL = "qwen3:4b"  # small, fast, zero-cost; the library-wide def
 _LARGEST_CONTEXT = 16384
 _CHAT_START = "CONVERSATION TO COMPRESS:\n"  # the instruction before it is never cut
 _TEMPLATE_TOKENS = 256  # room for the system message and the chat template
-# Notes that LangState writes itself. validate does not look for facts in them.
+# Notes that LangState writes itself. validate does not look for facts in them in a scaffold.
 _CUT_OFF_NOTE = "[This summary was cut off after %d tokens and is incomplete]"
 _UNCONFIRMED_NOTE = (
     "[LangState cannot confirm that Ollama read the whole chat, because its version is "

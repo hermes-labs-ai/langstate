@@ -33,11 +33,12 @@ import re
 from dataclasses import dataclass
 
 from langstate.adapters import _NOTES
-from langstate.compress import _count_messages_tokens, _message_text
+from langstate.compress import _SCAFFOLD_HEADER, _count_messages_tokens, _message_text
 
 _WS = re.compile(r"\s+")
 _WORD = re.compile(r"\w")
 _WORDS = re.compile(r"\w+")
+_SCAFFOLD = re.compile(re.escape(_SCAFFOLD_HEADER).replace("%d", "[0-9]+"))
 
 # Salient-fact patterns. Deliberately conservative: money, ratios, percentages,
 # multi-digit numbers, acronyms, and proper nouns — the token classes that carry
@@ -129,12 +130,26 @@ def _argument_fields(body: object) -> list[str] | None:
         return None
 
 
+def _without_notes(message: dict) -> list[str]:
+    """Text of one message, split at the notes LangState wrote if it is a scaffold."""
+    content = message.get("content")
+    if message.get("role") == "system" and isinstance(content, str) and _SCAFFOLD.match(content):
+        return _NOTES.split(content)
+    return [_message_text(message)]
+
+
 def _fields(messages: list[dict]) -> tuple[list[str], int]:
     """Texts to search one by one, and the number of calls with unread arguments.
 
-    The text of all messages is the first. Each tool name, key and value follows.
+    The text of all messages comes first, in one piece unless a scaffold holds notes.
+    Each tool name, key and value follows.
     """
-    fields = ["\n".join(_message_text(m) for m in messages)]
+    pieces: list[list[str]] = [[]]
+    for message in messages:
+        first, *rest = _without_notes(message)
+        pieces[-1].append(first)
+        pieces += [[part] for part in rest]
+    fields = ["\n".join(piece) for piece in pieces]
     unread = 0
     for message in messages:
         calls = message.get("tool_calls")
@@ -270,22 +285,21 @@ def validate(
         at word boundaries in the normalized ``after`` text or one tool call field —
         a lexical, conservative check that under-counts rather than over-claims
         (``42`` does not survive inside ``142``, nor ``API`` inside ``rapid``).
-        Notes that LangState itself puts before a summary, such as how much of the
-        chat was left out, are not searched.
+        Notes that LangState itself writes into a scaffold, such as how much of the
+        chat was left out, are not read on either side. A scaffold is a system message
+        that starts with LangState's header. Everything else is read word for word,
+        also a summary you pass without that header.
     """
     before_fields, unread_before = _fields(before)
     after_fields, unread_after = _fields(after)
     if facts is None:
         found: dict[str, str] = {}
         for field in before_fields:
-            # A chat compressed before can hold these notes. They are not facts from it.
-            for part in _NOTES.split(field):
-                for fact in extract_facts(part):
-                    found.setdefault(_norm(fact), fact)
+            for fact in extract_facts(field):
+                found.setdefault(_norm(fact), fact)
         facts = list(found.values())
 
-    # What LangState says about a summary is not what the summary kept.
-    texts = dict.fromkeys(_norm(part) for field in after_fields for part in _NOTES.split(field))
+    texts = dict.fromkeys(map(_norm, after_fields))
     # NUL is not part of a word. So a fact without NUL is in this text, at word
     # boundaries, exactly if it is in one of the fields.
     joined = "\0".join(texts)

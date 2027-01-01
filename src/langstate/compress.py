@@ -22,6 +22,7 @@ PRESERVE_RECENT = 4  # keep last N user-initiated turns verbatim
 _INSTRUCTION_ROLES = ("system", "developer")
 # Content part types whose "text" is message text (Chat Completions and Responses).
 _TEXT_PART_TYPES = ("text", "input_text", "output_text")
+_SCAFFOLD_HEADER = "[SCAFFOLD STATE — compressed from %d earlier messages]\n"
 
 Summarizer = Callable[[str], str]
 
@@ -176,10 +177,7 @@ def compress(
     # Insert scaffold summary as a system message
     compressed.append({
         "role": "system",
-        "content": (
-            f"[SCAFFOLD STATE — compressed from {len(history_msgs)} earlier messages]\n"
-            f"{summary}"
-        ),
+        "content": _SCAFFOLD_HEADER % len(history_msgs) + summary,
     })
 
     # Keep recent turns verbatim

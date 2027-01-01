@@ -288,6 +288,7 @@ def test_empty_answer_names_the_setting_that_helps(ollama, options, limit):
     assert ollama.requests[-1]["options"]["num_predict"] > before  # following the advice helps
 
 
+HEADER = "[SCAFFOLD STATE — compressed from 7 earlier messages]\n"
 NOTE_FACTS = [
     ("cut off", "4096"),
     ("cut off", "incomplete"),
@@ -331,7 +332,8 @@ def test_fact_only_in_a_note_is_dropped(ollama, note, fact):
 
 
 def test_gap_marker_repeated_by_the_model_is_not_a_fact():
-    after = [{"role": "system", "content": "- state\n[... 8000 characters left out here ...]\n- more"}]
+    text = f"{HEADER}- state\n[... 8000 characters left out here ...]\n- more"
+    after = [{"role": "system", "content": text}]
     assert validate([], after, facts=["8000"]).dropped == ["8000"]
     assert validate([], after, facts=["state", "more"]).ok
 
@@ -343,12 +345,13 @@ def test_gap_marker_repeated_by_the_model_is_not_a_fact():
     "[The chat was too long for the model: port 8000, Ollama]",
 ])
 def test_own_text_in_brackets_is_still_read(text):
-    assert validate([], [{"role": "user", "content": text}], facts=["8000"]).ok
+    for after in ({"role": "user", "content": text}, {"role": "system", "content": HEADER + text}):
+        assert validate([], [after], facts=["8000"]).ok
 
 
 def test_text_around_a_note_is_not_joined():
     note = adapters._CUT_OFF_NOTE % 8000
-    after = [{"role": "system", "content": f"Acme\n{note}\nCorp"}]
+    after = [{"role": "system", "content": f"{HEADER}Acme\n{note}\nCorp"}]
     assert validate([], after, facts=["Acme Corp", "Acme", "Corp"]).dropped == ["Acme Corp"]
 
 
@@ -358,6 +361,44 @@ def test_unchanged_chat_with_an_earlier_note_is_ok(ollama):
     receipt = validate(chat, chat)
     assert receipt.ok
     assert "Ollama" not in receipt.facts_checked
+
+
+QUOTE = "[This summary was cut off after 4096 tokens and is incomplete]"
+
+
+@pytest.mark.parametrize("message", [
+    {"role": "user", "content": f"Why does it say {QUOTE}?"},
+    {"role": "user", "content": HEADER + QUOTE},
+    {"role": "assistant", "content": HEADER + QUOTE},
+    {"role": "system", "content": QUOTE},
+    {"role": "system", "content": f"Quote: {HEADER}{QUOTE}"},
+    {"role": "system", "content": f"[SCAFFOLD STATE]\n{QUOTE}"},
+    {"role": "system", "content": [{"type": "text", "text": HEADER + QUOTE}]},
+    {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "a", "function": {"name": "log", "arguments": json.dumps({"text": HEADER + QUOTE})}},
+    ]},
+], ids=["quote", "user", "assistant", "no header", "header later", "other header", "parts", "tool"])
+def test_note_outside_a_scaffold_is_read_word_for_word(message):
+    receipt = validate([message], [message])
+    assert receipt.ok
+    assert "4096" in receipt.survived
+    assert validate([message], [message], facts=["4096", QUOTE]).ok
+    assert validate([message], [], facts=["4096"]).dropped == ["4096"]
+
+
+def test_second_compression_keeps_the_first_note_out_of_the_receipt():
+    def scaffold(chat, summary):
+        return compress(chat, preserve_recent=0, min_turns_to_compress=1, summarizer=lambda _: summary)
+
+    once = scaffold([{"role": "user", "content": "Ask Dana about 7431."}], f"{QUOTE}\n- Dana, 7431")
+    chat = [*once, {"role": "user", "content": "The limit is 4096."}]
+    twice = scaffold(chat, "- a limit")
+    assert twice[0] == once[0]
+    receipt = validate(chat, twice)
+    assert {"Dana", "7431"} <= set(receipt.survived)
+    assert "4096" in receipt.dropped  # it stands only in the note now
+    assert validate(once, twice).ok
+    assert "4096" not in validate(once, twice).facts_checked
 
 
 def test_summary_cut_off_at_the_answer_limit_says_so(ollama):

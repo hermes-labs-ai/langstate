@@ -2,7 +2,7 @@
 
 ## [0.3.0] - 2027-01-01
 
-Two behaviors change:
+Three behaviors change:
 
 - **More context from Ollama by default.** A chat that did not fit in Ollama's context silently lost
   its oldest messages. That context can be 4,096 tokens. The built-in Ollama summarizer now asks for
@@ -25,6 +25,10 @@ Two behaviors change:
   without `facts=[...]` on chats without names or numbers, and with an empty list.
   **What to change:** to accept an empty check, test `not receipt.dropped`. `survival_rate` is still
   `1.0` then.
+- **`validate` does not read LangState's own notes.** Facts found only in LangState's own summary
+  notes now count as dropped when explicitly checked. Automatic extraction skips those notes in the
+  original chat.
+  **What to change:** nothing.
 
 Also:
 
