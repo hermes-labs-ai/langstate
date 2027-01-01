@@ -130,7 +130,12 @@ def openai(
         except (urllib.error.URLError, OSError) as e:
             raise AdapterUnavailable(f"openai unreachable: {e}") from e
         try:
-            return result["choices"][0]["message"]["content"].strip()
+            text = result["choices"][0]["message"]["content"].strip()
+            if not text:
+                raise RuntimeError(
+                    "openai returned empty content; refusing blank summary"
+                )
+            return text
         except (KeyError, IndexError) as e:
             raise RuntimeError(f"openai unexpected response: {result}") from e
 
