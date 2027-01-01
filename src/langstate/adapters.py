@@ -135,7 +135,7 @@ def openai(
                 raise RuntimeError(
                     "openai returned empty content; refusing blank summary"
                 )
-        return text
+            return text
         except (KeyError, IndexError) as e:
             raise RuntimeError(f"openai unexpected response: {result}") from e
 
