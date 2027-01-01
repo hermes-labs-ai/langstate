@@ -248,3 +248,59 @@ def test_mid_conversation_system_message_in_recent_tail_keeps_its_position():
     assert result[1]["content"].startswith("[SCAFFOLD STATE — compressed from 6 earlier messages]")
     assert result[2:] == msgs[recent_start:]
     assert sum(m == mid_system for m in result) == 1
+
+
+def test_several_earlier_system_messages_stay_ahead_of_the_scaffold():
+    first = {"role": "system", "content": "Use British spelling throughout."}
+    second = {"role": "system", "content": "Never invent numbers."}
+    in_tail = {"role": "system", "content": "From now on, answer in French."}
+    msgs = make_messages(7)
+    # Two system messages before the cut, and one inside the four turns that are kept.
+    msgs = msgs[:1] + [first] + msgs[1:4] + [second] + msgs[4:]
+    msgs = msgs[:-1] + [in_tail, msgs[-1]]
+    prompts = []
+
+    def summarize(prompt):
+        prompts.append(prompt)
+        return "Dana is building NoteFlow."
+
+    result = compress(msgs, summarizer=summarize)
+
+    recent_start = [i for i, m in enumerate(msgs) if m["role"] == "user"][-4]
+    scaffold = next(
+        i for i, m in enumerate(result) if m["content"].startswith("[SCAFFOLD STATE")
+    )
+    # The earlier system messages come first, once each and in their order, ahead of the scaffold.
+    assert result[0] == msgs[0]
+    assert result[1:3] == [first, second]
+    assert scaffold == 3
+    # The retained tail is the input's suffix, its own system message in its place.
+    assert result[scaffold + 1:] == msgs[recent_start:]
+    assert validate_openai_format(result)
+
+    # Only the earlier non-system messages are counted, and only they reach the summarizer.
+    earlier = [m for m in msgs[:recent_start] if m["role"] != "system"]
+    assert result[scaffold]["content"].split("\n", 1)[0] == (
+        f"[SCAFFOLD STATE — compressed from {len(earlier)} earlier messages]"
+    )
+    assert len(prompts) == 1
+    for message in earlier:
+        assert message["content"] in prompts[0]
+    for message in (msgs[0], first, second, in_tail):
+        assert message["content"] not in prompts[0]
+
+
+def test_with_no_recent_tail_every_system_message_is_kept_in_order():
+    first = {"role": "system", "content": "Use British spelling throughout."}
+    in_tail = {"role": "system", "content": "From now on, answer in French."}
+    msgs = make_messages(7)
+    msgs = msgs[:1] + [first] + msgs[1:]
+    msgs = msgs[:-1] + [in_tail, msgs[-1]]
+
+    result = compress(msgs, preserve_recent=0, summarizer=lambda _: "Dana is building NoteFlow.")
+
+    assert result[:-1] == [msgs[0], first, in_tail]
+    assert result[-1]["content"].startswith(
+        f"[SCAFFOLD STATE — compressed from {len(msgs) - 3} earlier messages]"
+    )
+    assert validate_openai_format(result)
